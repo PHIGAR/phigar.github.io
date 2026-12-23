@@ -1,0 +1,4 @@
+แอพนี้ใช้งานของผู้อื่นดังนี้
+
+Anuphan, Mali, Itim (Cadson Demak และผู้ร่วมพัฒนา) — SIL Open Font License 1.1 — https://openfontlicense.org
+pdf.js 3.11.174 (Mozilla และผู้ร่วมพัฒนา) — Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0

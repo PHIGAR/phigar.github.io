@@ -1,0 +1,16 @@
+'use strict';
+// ใช้งานได้โดยไม่มีเน็ต: เก็บตัวแอพทั้งชุดตอนติดตั้ง ฟอนต์กับตัวอ่าน PDF เก็บเพิ่มเมื่อโหลดได้
+const V = '275582a98b', APP = 'muek-app-' + V, LIB = 'muek-lib-1', FILES = ["./", "style.css", "install.js", "ink.js", "sync.js", "voice.js", "study.js", "pics.js", "vault.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "privacy.html", "licenses.txt"], FONT = 'https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600&family=Mali:wght@400;500&family=Itim&display=swap', PDF = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const OUT = ['https://fonts.googleapis.com/', 'https://fonts.gstatic.com/', PDF];
+async function warm() {
+  const c = await caches.open(LIB), get = async u => { const h = await c.match(u); if (h) return h; const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (r.ok) await c.put(u, r.clone()); return r; };
+  const css = await (await get(FONT)).text(); await Promise.allSettled([...new Set(css.match(/https:\/\/fonts\.gstatic\.com\/[^)'"]+/g) || [])].map(get)); await Promise.allSettled(['pdf.min.js', 'pdf.worker.min.js'].map(f => get(PDF + f)));
+}
+self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
+self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('muek-app-') && k !== APP) await caches.delete(k); await self.clients.claim(); })()));
+self.addEventListener('message', e => { if (e.data === 'go') self.skipWaiting(); if (e.data === 'warm') e.waitUntil(warm().catch(() => {})); });
+self.addEventListener('fetch', e => {
+  const q = e.request, u = new URL(q.url); if (q.method !== 'GET') return;
+  if (u.origin === location.origin) { e.respondWith((async () => { const c = await caches.open(APP), h = await c.match(q.mode === 'navigate' && !/privacy/.test(u.pathname) ? './' : q, { ignoreSearch: true }); return h || fetch(q); })()); return; }
+  if (OUT.some(o => q.url.startsWith(o))) e.respondWith((async () => { const c = await caches.open(LIB), h = await c.match(q.url); if (h) return h; const r = await fetch(q); if (r.ok) c.put(q.url, r.clone()); return r; })());
+});

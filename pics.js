@@ -1,0 +1,90 @@
+'use strict';
+/* รูปและโน้ตแปะบนหน้ากระดาษ
+   - บนหน้าเก็บแค่ตำแหน่ง {id, im, x, y, w, h, a, st, z, u} โดย x y คือจุดกึ่งกลาง ตัวไฟล์รูปอยู่ในฐานข้อมูล muek-pics
+   - ทุกอย่างบนหน้ามีชั้น z: รูปที่มี ov ปิดหมึก ข้อความ และเทปที่ชั้นต่ำกว่า สิ่งที่เขียนหลังแปะจะได้ชั้นเท่ากับรูปบนสุดจึงอยู่บนรูป
+     รูปที่แปะก่อนมีระบบนี้ไม่มี ov หมึกทุกเส้นจึงยังอยู่บนรูปเหมือนเดิม
+   - im ที่ขึ้นต้นด้วย n คือกระดาษโน้ตที่วาดเอง ไม่มีไฟล์ */
+const NOTES = ['#ffe97a', '#ffc4d6', '#bfe6ff', '#c9efc0', 'scrap'], FRAMES = ['เรียบ', 'โพลารอยด์', 'ติดเทป', 'สติกเกอร์', 'ขอบฉีก'];
+const isNote = o => /^n\d$/.test(o.im);
+function makePics(app) {
+  const { PW, PH } = app, bits = new Map(), meta = new Map(), busy = new Map(), clear = new Set(); let db = null;
+  const run = (mode, f) => new Promise((r, j) => { const t = db.transaction('imgs', mode), q = f(t.objectStore('imgs')); t.oncomplete = () => r(q && q.result); t.onerror = t.onabort = () => j(t.error); });
+  const boot = () => new Promise(r => { try { const q = indexedDB.open('muek-pics', 1); q.onupgradeneeded = () => q.result.createObjectStore('imgs', { keyPath: 'id' }); q.onsuccess = () => { db = q.result; r(); }; q.onerror = () => r(); } catch (e) { r(); } });
+  async function rec(im) { let v = meta.get(im); if (!v && db) { v = await run('readonly', s => s.get(im)).catch(() => null); } return v || null; }
+  async function save(v) { if (db) { await run('readwrite', s => s.put(v)); meta.delete(v.id); } else meta.set(v.id, v); }
+
+  // ย่อรูปใหญ่ให้พอดีหน้ากระดาษ รูปพื้นใสเก็บเป็น PNG นอกนั้นเป็น JPEG
+  async function add(file) {
+    const b = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); b.close();
+    let holes = false; if (!/jpe?g/.test(file.type)) { const d = x.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 28) if (d[i] < 250) { holes = true; break; } }
+    const blob = await new Promise(r => c.toBlob(r, holes ? 'image/png' : 'image/jpeg', .87)), id = app.uid(); if (holes) clear.add(id); await save({ id, b: blob }); bits.set(id, await createImageBitmap(blob)); return { im: id, w: c.width, h: c.height };
+  }
+  const want = p => (p.pics || []).filter(o => !isNote(o) && !bits.has(o.im));
+  // โหลดรูปของหน้านี้จากในเครื่อง ที่ยังไม่มีค่อยขอจากที่ซิงก์ไว้เบื้องหลัง
+  async function load(p) {
+    let got = false; for (const o of p.pics || []) if (bits.has(o.im)) { const b = bits.get(o.im); bits.delete(o.im); bits.set(o.im, b); }
+    for (const o of want(p)) { const v = await rec(o.im); if (v && v.b) { const b = await createImageBitmap(v.b).catch(() => null); if (b) { bits.set(o.im, b); if (/png/.test(v.b.type)) clear.add(o.im); got = true; } } else if (o.u) fetchPic(o, p); }
+    if (bits.size > 14) { const keep = new Set([...(p.pics || []), ...app.page().pics].map(o => o.im)); for (const k of [...bits.keys()]) { if (bits.size <= 14) break; if (!keep.has(k)) bits.delete(k); } } return got;
+  }
+  function fetchPic(o, p) {
+    if (busy.has(o.im) || !/^[\w-]{8,80}$/.test(o.u)) return; const j = (async () => { const r = await fetch('/_blob/' + o.u); if (!r.ok) throw Error('blob ' + r.status); const b = await r.blob(); await save({ id: o.im, b, u: o.u }); if (/png/.test(b.type)) clear.add(o.im); bits.set(o.im, await createImageBitmap(b)); app.ready(p); })();
+    busy.set(o.im, j); j.catch(e => console.warn('pic', e.message)).finally(() => setTimeout(() => busy.delete(o.im), bits.has(o.im) ? 0 : 20000));
+  }
+
+  /* ---------- วาด ---------- */
+  const pad = o => { const m = Math.min(o.w, o.h); return isNote(o) ? [0, 0, 0, 0] : [[0, 0, 0, 0], [m * .06, m * .06, m * .06, m * .22], [m * .03, m * .03 + 8, m * .03, m * .03], [m * .035 + 3, m * .035 + 3, m * .035 + 3, m * .035 + 3], [6, 6, 6, 6]][o.st] || [0, 0, 0, 0]; };
+  function corners(o) { const [l, t, r, b] = pad(o), c = Math.cos(o.a), s = Math.sin(o.a); return [[-o.w / 2 - l, -o.h / 2 - t], [o.w / 2 + r, -o.h / 2 - t], [o.w / 2 + r, o.h / 2 + b], [-o.w / 2 - l, o.h / 2 + b]].map(([x, y]) => [o.x + x * c - y * s, o.y + x * s + y * c]); }
+  function hit(o, x, y) { const [l, t, r, b] = pad(o), c = Math.cos(o.a), s = Math.sin(o.a), dx = x - o.x, dy = y - o.y, u = dx * c + dy * s, v = -dx * s + dy * c; return u > -o.w / 2 - l && u < o.w / 2 + r && v > -o.h / 2 - t && v < o.h / 2 + b; }
+  function rough(id, w, h, out) { let s = 7; for (const c of id) s = (s * 31 + c.charCodeAt(0)) % 2147483647; const R = () => (s = s * 16807 % 2147483647) / 2147483647, p = new Path2D(), N = 30, j = Math.min(w, h) * .018 + 1.5; let first = true; const go = (x, y) => { p[first ? 'moveTo' : 'lineTo'](x, y); first = false; };
+    for (const [x0, y0, x1, y1, nx, ny] of [[0, 0, 1, 0, 0, 1], [1, 0, 1, 1, -1, 0], [1, 1, 0, 1, 0, -1], [0, 1, 0, 0, 1, 0]]) for (let i = 0; i < N; i++) { const u = i / N, d = R() * j + (i % 5 ? 0 : R() * j * .6) - out; go((x0 + (x1 - x0) * u - .5) * w + nx * d, (y0 + (y1 - y0) * u - .5) * h + ny * d); } p.closePath(); return p; }
+  function draw(g, o, K, flat0) {
+    const { w, h } = o, m = Math.min(w, h), b = bits.get(o.im), sh = (bl, y, a) => { if (flat0) return; g.shadowColor = `rgba(20,20,30,${a})`; g.shadowBlur = bl * K; g.shadowOffsetX = 0; g.shadowOffsetY = y * K; }, flat = () => { g.shadowColor = 'transparent'; g.shadowBlur = g.shadowOffsetY = 0; };
+    g.save(); g.translate(o.x, o.y); g.rotate(o.a); g.imageSmoothingQuality = 'high';
+    if (isNote(o)) { const c = NOTES[+o.im[1]] || NOTES[0];
+      if (c === 'scrap') { const p = rough(o.id, w, h, 0); sh(9, 3, .3); g.fillStyle = '#fbf8ef'; g.fill(p); flat(); g.save(); g.clip(p); g.fillStyle = '#9fc0e4'; for (let y = -h / 2 + 44; y < h / 2; y += 34) g.fillRect(-w / 2, y, w, 1.3); g.fillStyle = '#e79aa5'; g.fillRect(-w / 2 + Math.min(46, w * .16), -h / 2, 1.5, h); g.restore(); }
+      else { const x = w / 2, y = h / 2, cu = m * .035; g.save(); sh(13, 7, .34); g.fillStyle = c; g.beginPath(); g.moveTo(-x * .95, -y * .5); g.lineTo(x * .95, -y * .5); g.lineTo(x * .97, y - cu); g.lineTo(-x * .97, y - cu); g.fill(); g.restore();
+        const p = new Path2D(); p.moveTo(-x, -y); p.lineTo(x, -y); p.quadraticCurveTo(x * 1.004, y * .5, x - cu * .3, y - cu * .2); p.quadraticCurveTo(0, y + cu * .5, -x + cu * .2, y); p.quadraticCurveTo(-x * 1.002, y * .4, -x, -y); g.fillStyle = c; g.fill(p); const q = g.createLinearGradient(0, -y, 0, y); q.addColorStop(0, 'rgba(90,60,0,.10)'); q.addColorStop(.16, 'rgba(90,60,0,.045)'); q.addColorStop(.2, 'rgba(255,255,255,0)'); q.addColorStop(.72, 'rgba(255,255,255,.10)'); q.addColorStop(1, 'rgba(255,255,255,.34)'); g.fillStyle = q; g.fill(p); } g.restore(); return; }
+    if (!b) { g.fillStyle = 'rgba(130,130,145,.14)'; g.strokeStyle = 'rgba(110,110,125,.6)'; g.lineWidth = 2; g.setLineDash([9, 7]); g.fillRect(-w / 2, -h / 2, w, h); g.strokeRect(-w / 2, -h / 2, w, h); g.setLineDash([]); g.fillStyle = 'rgba(90,90,105,.95)'; g.font = '400 20px Anuphan, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('กำลังรอรูป', 0, 0, w - 10); g.restore(); return; }
+    const img = () => g.drawImage(b, -w / 2, -h / 2, w, h), [l, t, r, d] = pad(o);
+    if (o.st === 1) { sh(15, 6, .34); g.fillStyle = '#fdfcf9'; g.beginPath(); g.roundRect(-w / 2 - l, -h / 2 - t, w + l + r, h + t + d, 3); g.fill(); flat(); g.fillStyle = '#e9e7e1'; g.fillRect(-w / 2, -h / 2, w, h); img(); g.strokeStyle = 'rgba(0,0,0,.16)'; g.lineWidth = 1; g.strokeRect(-w / 2, -h / 2, w, h); }
+    else if (o.st === 2) { sh(9, 4, .3); g.fillStyle = '#fff'; g.fillRect(-w / 2 - l, -h / 2 - r, w + l + r, h + r + d); flat(); img(); for (const [s, c] of [[-1, '#f6b9c4'], [1, '#bddaf8']]) { g.save(); g.translate(s * w / 2, -h / 2); g.rotate(s * .72); const L = clampN(m * .34, 44, 130), T = L * .3; g.globalAlpha = .82; g.fillStyle = c; sh(3, 1, .25); g.beginPath(); for (let i = 0; i <= 8; i++) g.lineTo(-L / 2 + (i % 2 ? 2.5 : 0), -T / 2 + T * i / 8); for (let i = 8; i >= 0; i--) g.lineTo(L / 2 - (i % 2 ? 2.5 : 0), -T / 2 + T * i / 8); g.fill(); flat(); g.globalAlpha = .3; g.fillStyle = '#fff'; g.fillRect(-L / 2 + 3, -T * .3, L - 6, T * .16); g.fillRect(-L / 2 + 3, T * .16, L - 6, T * .16); g.restore(); } }
+    else if (o.st === 3) { const s = Math.min(2, 900 / Math.max(w, h)), R = l * s, c = document.createElement('canvas'); c.width = Math.ceil((w + l * 2) * s); c.height = Math.ceil((h + l * 2) * s); const q = c.getContext('2d'); for (let i = 0; i < 28; i++) q.drawImage(b, R + Math.cos(i / 28 * 6.2832) * R * .96, R + Math.sin(i / 28 * 6.2832) * R * .96, w * s, h * s); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#fff'; q.fillRect(0, 0, c.width, c.height); sh(6, 2.5, .38); g.drawImage(c, -w / 2 - l, -h / 2 - l, w + l * 2, h + l * 2); flat(); img(); }
+    else if (o.st === 4) { sh(8, 3, .32); g.fillStyle = '#fff'; g.fill(rough(o.id + 'b', w, h, 5)); flat(); g.save(); g.clip(rough(o.id, w, h, 0)); img(); g.restore(); }
+    else img(); g.restore();
+  }
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = l => [...l].sort((a, b) => (a.z || 0) - (b.z || 0) || (a.id < b.id ? -1 : 1));
+  function all(g, p, K, skip) { for (const o of order(p.pics || [])) if (!skip || !skip.has(o)) draw(g, o, K); }
+  // พื้นหลังของหน้า: PDF ถ้ามี แล้ววางรูปทับ
+  function compose(p, skip) {
+    const l = (p.pics || []).filter(o => !skip || !skip.has(o)); if (!l.length) return p.bmp || null;
+    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); all(g, p, K, skip); return c;
+  }
+  /* ---------- ชั้น ---------- */
+  const solid = o => isNote(o) || o.st === 1 || o.st === 2 || o.st !== 3 && !clear.has(o.im);
+  const covers = (p, skip) => order((p.pics || []).filter(o => o.ov && !(skip && skip.has(o))));
+  // แผนที่ปิดหมึกสำหรับ GPU: ชิ้นที่ n จากล่างวาดด้วยความสว่าง n
+  function coverMap(p, skip) {
+    const l = covers(p, skip); if (!l.length) return null; const K = 1.5, c = document.createElement('canvas'); c.width = PW * K; c.height = PH * K; const g = c.getContext('2d', { alpha: false }); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.scale(K, K);
+    l.forEach((o, i) => { const v = Math.min(64, i + 1), [a, b, d, e] = pad(o), m = 8, W = o.w + a + d + m * 2, H = o.h + b + e + m * 2, k = Math.min(K, 1600 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.ceil(W * k); t.height = Math.ceil(H * k); const q = t.getContext('2d'); q.scale(k, k); draw(q, { ...o, x: o.w / 2 + a + m, y: o.h / 2 + b + m, a: 0 }, k, true); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = `rgb(${v},${v},${v})`; q.fillRect(0, 0, t.width, t.height); g.save(); g.translate(o.x, o.y); g.rotate(o.a); g.drawImage(t, -o.w / 2 - a - m, -o.h / 2 - b - m, W, H); g.restore(); });
+    return { c, z: l.map(o => o.z || 0) };
+  }
+  // ภาพรวมของรูปที่กำลังยกลาก
+  function liftMap(l) {
+    const C = l.flatMap(corners), e = 40, x0 = Math.min(...C.map(p => p[0])) - e, y0 = Math.min(...C.map(p => p[1])) - e, W = Math.max(...C.map(p => p[0])) + e - x0, H = Math.max(...C.map(p => p[1])) + e - y0, K = Math.min(2, 2048 / Math.max(W, H)), c = document.createElement('canvas'); c.width = Math.ceil(W * K); c.height = Math.ceil(H * K);
+    const g = c.getContext('2d'); g.scale(K, K); g.translate(-x0, -y0); for (const o of order(l)) draw(g, o, K); return { c, box: [x0, y0, W, H] };
+  }
+  // ชั้นบนสุดที่ปิดจุดนี้ และจุดนี้ของสิ่งที่อยู่ชั้น z ถูกปิดหรือไม่
+  const coverAt = (p, x, y) => { let z = -1; for (const o of p.pics || []) if (o.ov && (o.z || 0) > z && hit(o, x, y)) z = o.z || 0; return z; }, hidden = (p, x, y, z) => coverAt(p, x, y) > (z || 0);
+  // ช่องที่ต้องเจาะออกจากข้อความหรือเทปชั้น z
+  const holes = (p, z, skip) => covers(p, skip).filter(o => (o.z || 0) > (z || 0) && solid(o)).map(corners);
+  // วาดเรียงชั้นบนผืนภาพธรรมดา ใช้กับภาพย่อ: ink(ต่ำสุด, สูงสุด) วาดสิ่งที่ชั้นอยู่ในช่วงนั้น
+  function layers(g, p, K, ink) { let z = -1; for (const o of order(p.pics || [])) { if (o.ov) { ink(z, o.z || 0); z = Math.max(z, o.z || 0); } draw(g, o, K); } ink(z, 1e9); }
+
+  return {
+    boot, add, load, compose, all, corners, hit, order, solid, covers, coverMap, liftMap, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
+    // ซิงก์: หาที่อยู่ของรูปที่ส่งขึ้นไปแล้ว หรือส่งขึ้นไปตอนนี้
+    async upload(o, up) { const v = await rec(o.im); if (!v) return null; if (!v.u) { v.u = await up(v.b); await save(v); } return v.u; },
+    async blob(im) { const v = await rec(im); return v && v.b || null; }, async put(b, id) { if (await rec(id)) return; await save({ id, b }); if (/png/.test(b.type)) clear.add(id); },
+    async sweep(used) { for (const k of [...bits.keys()]) if (!used.has(k)) bits.delete(k); if (!db) return; for (const k of await run('readonly', s => s.getAllKeys())) if (!used.has(k)) await run('readwrite', s => s.delete(k)); }
+  };
+}

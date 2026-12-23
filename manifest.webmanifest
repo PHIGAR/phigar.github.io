@@ -1,0 +1,82 @@
+{
+ "id": "./",
+ "name": "สมุดหมึกจริง",
+ "short_name": "หมึกจริง",
+ "description": "สมุดโน้ตลายมือที่หมึกซึม แห้ง และสะท้อนแสงเหมือนของจริง",
+ "lang": "th",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#1a1a1c",
+ "theme_color": "#1a1a1c",
+ "categories": [
+  "productivity",
+  "education"
+ ],
+ "dir": "ltr",
+ "orientation": "any",
+ "launch_handler": {
+  "client_mode": "focus-existing"
+ },
+ "prefer_related_applications": false,
+ "shortcuts": [
+  {
+   "name": "สมุดใหม่",
+   "url": "./?new=1",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "screenshots": [
+  {
+   "src": "shots/phone-1.png",
+   "sizes": "1080x1920",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "เขียนด้วยหมึกเหมือนจริง"
+  },
+  {
+   "src": "shots/phone-2.png",
+   "sizes": "1080x1920",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "คลังสมุด"
+  },
+  {
+   "src": "shots/wide-1.png",
+   "sizes": "1920x1080",
+   "type": "image/png",
+   "form_factor": "wide",
+   "label": "เขียนด้วยหมึกเหมือนจริง"
+  },
+  {
+   "src": "shots/wide-2.png",
+   "sizes": "1920x1080",
+   "type": "image/png",
+   "form_factor": "wide",
+   "label": "คลังสมุดและโฟลเดอร์"
+  }
+ ]
+}
