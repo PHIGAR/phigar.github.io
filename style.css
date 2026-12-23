@@ -177,3 +177,4 @@ body:has(#dock.away) #case{display:none}
 .th>button:first-child{background:#fff}
 @media(max-width:640px){#bRef{display:none}#job{bottom:180px}#case button{height:34px}}
 .cl.none{padding:0;grid-column:auto}
+@media(max-width:640px){#safe{flex-direction:row;flex-wrap:wrap;gap:8px}#safe p{flex:1 0 100%;margin-bottom:4px}#safe .tb{flex:1;padding-left:6px;padding-right:6px;white-space:nowrap}}

@@ -130,20 +130,34 @@ const SyncCore = (() => {
 
 /* ตัวคุมการรับส่ง: app ให้ฟังก์ชันจับข้อมูลในเครื่องมา */
 function makeSync(app) {
-  const C = SyncCore, PART = 180000, wait = ms => new Promise(r => setTimeout(r, ms)), prefs = app.prefs;
-  const S = { state: 'start', left: 0, at: prefs.syncAt || 0, noBg: false }; let db, assets = null, getAssets, uid, root, remote = null, sounds = null, off = null, offR = null, offX = [], timer = 0, due = 0, running = false, again = false, fails = 0, big = false, first; const tries = {};
+  const C = SyncCore, X = window.muekDrive || null, PART = X ? 4500000 : 180000, POOL = X ? 4 : 1, wait = ms => new Promise(r => setTimeout(r, ms)), prefs = app.prefs;
+  const S = { state: 'start', left: 0, at: prefs.syncAt || 0, noBg: false }; let db, assets = null, getAssets, uid, root, remote = null, sounds = null, off = null, offR = null, offX = [], timer = 0, due = 0, running = false, again = false, fails = 0, sent = 0, big = false, first; const tries = {};
   const set = (st, left = 0) => { S.state = st; S.left = left; app.status(S); };
-  const lim = (p, ms = 25000) => { let t; return Promise.race([p, new Promise((_, j) => { t = setTimeout(() => j({ code: 'unavailable', message: 'timeout' }), ms); })]).finally(() => clearTimeout(t)); };
+  const lim = (p, ms = X ? 180000 : 25000) => { let t; return Promise.race([p, new Promise((_, j) => { t = setTimeout(() => j({ code: 'unavailable', message: 'timeout' }), ms); })]).finally(() => clearTimeout(t)); };
   const D = (c, id) => { const d = db.doc(`${root}/${c}/${id}`); return { get: () => lim(d.get()), set: v => lim(d.set(v)), delete: () => lim(d.delete()) }; }, rid = () => Math.random().toString(36).slice(2, 12);
   const list = o => prefs[o] || (prefs[o] = {});
+  // ทำพร้อมกันทีละไม่เกิน n งาน งานไหนพังก็หยุดรับเพิ่ม แต่รอที่ค้างอยู่ให้จบก่อนเสมอ
+  const pool = async (l, n, f) => { let i = 0, bad = null; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length && !bad) try { await f(l[i++]); } catch (e) { bad = bad || [e]; } })); if (bad) throw bad[0]; };
 
   async function start() {
-    if (prefs.nosync) return set('paused'); if (!window.claude || !claude.use || !window.CompressionStream || !window.DecompressionStream) return set('none');
+    if (prefs.nosync) return set('paused'); if (X) return startX(); if (!window.claude || !claude.use || !window.CompressionStream || !window.DecompressionStream) return set('none');
     set('start'); try { const use = n => claude.use(n).catch(() => null); getAssets = use('assets').then(x => assets = x); const [d, u] = await Promise.all([use('db'), use('user')]); db = d; uid = d && u ? await u.id() : null; } catch (e) { db = null; }
     if (!db || !uid) return set('none'); root = `data/users/${uid}/sync`; if (prefs.uid && prefs.uid !== uid) return set('other'); prefs.uid = uid; app.savePrefs(); listen();
   }
+  // รุ่นที่ขาย: ที่เก็บคือ Google Drive ของผู้ใช้ (store/drive.js)
+  async function startX() {
+    if (!window.CompressionStream || !window.DecompressionStream) return set('none'); set('start'); let r, m;
+    try { r = await X.open(); } catch (e) { console.warn('sync open', e && e.code); if (e && e.code === 'login') return set('login'); set('offline'); setTimeout(() => { if (!db && !prefs.nosync) startX(); }, 20000); return; } finally { m = X.msg; if (m) app.said(m); }
+    if (!r) return set('off'); db = r.db; assets = r.assets; getAssets = Promise.resolve(assets); uid = r.uid; root = 'drive'; X.watch(e => trouble(e)); if (prefs.uid && prefs.uid !== uid) return set('other'); prefs.uid = uid; app.savePrefs(); listen();
+  }
+  const halt = () => { if (off) off(); off = null; remote = null; if (offR) offR(); offR = null; sounds = null; offX.forEach(f => f()); offX = []; clearTimeout(timer); timer = 0; if (X) X.stop(); };
+  // ไฟล์ใน Drive หายไป (ผู้ใช้ล้างข้อมูลของแอพใน Drive): เครื่องที่ยังมีของส่งขึ้นไปใหม่
+  async function heal(l) {
+    if (!db.has) return; for (const b of l) for (const k of b.pages) { const r = b.sy && b.sy.pr[k]; if (r && b.got[k] === r[1] && !b.up[k] && !db.has('pages', k)) b.up[k] = 1; }
+    for (const m of app.voice.recs.values()) if (!m.live && !m.up) { let ch = false; if (m.mk && m.marks && !db.has('marks', m.id + '~1')) { m.mkUp = 0; ch = true; } for (const [i, q] of m.segs.entries()) if (q.a && !db.has('audio', `${m.id}~${i}~1`) && await app.voice.getSeg(m.id, i)) { q.a = 0; ch = true; } if (ch) { m.up = 1; await app.voice.save(m); } }
+  }
   function listen() {
-    if (off) off(); const t = setTimeout(() => { if (!remote) set('offline'); }, 10000);
+    if (off) off(); const t = setTimeout(() => { if (!remote) set('offline'); }, X ? 60000 : 10000);
     off = db.collection(`${root}/books`).onSnapshot(q => { if (q.metadata.fromCache) return; clearTimeout(t); const m = new Map(); q.docs.forEach(d => m.set(d.id, d.data())); remote = m; kick(60); }, e => { clearTimeout(t); off = null; remote = null; trouble(e, true); }); if (!offR) listenR(); if (!offX.length) listenX();
   }
   function listenR() { if (offR) offR(); offR = db.collection(`${root}/recs`).onSnapshot(q => { if (q.metadata.fromCache) return; const m = new Map(); q.docs.forEach(d => m.set(d.id, d.data())); sounds = m; kick(60); }, e => { offR = null; console.warn('sync recs', e.code); setTimeout(() => db && !offR && !prefs.nosync && listenR(), 30000); }); }
@@ -152,7 +166,7 @@ function makeSync(app) {
   async function extraPass() {
     const Y = app.study, drop = list('dropX'), own = new Set(), bk = new Set(); for (const b of app.books()) if (!b.sample) { bk.add(b.id); b.pages.forEach(p => own.add(p)); }
     for (const k in drop) { const [c, id] = k.split('/'); await D(c, id).delete(); if (extra[c]) extra[c].delete(id); delete drop[k]; app.savePrefs(); }
-    for (const c in extra) if (extra[c]) { for (const [id, r] of extra[c]) await Y.merge(c, id, r); for (const v of [...Y.data[c].values()]) { if (!v.up || !(c === 'text' ? own : bk).has(v.id)) continue; alive(); const d = JSON.parse(JSON.stringify(Y.doc(c, v))); v.up = 0; try { await D(c, v.id).set(d); } catch (e) { v.up = 1; throw e; } extra[c].set(v.id, d); await Y.save(c, v); } }
+    for (const c in extra) if (extra[c]) { for (const [id, r] of extra[c]) await Y.merge(c, id, r); await pool([...Y.data[c].values()].filter(v => (v.up || (db.has && !extra[c].has(v.id))) && (c === 'text' ? own : bk).has(v.id)), POOL, async v => { alive(); const d = JSON.parse(JSON.stringify(Y.doc(c, v))); v.up = 0; try { await D(c, v.id).set(d); } catch (e) { v.up = 1; throw e; } extra[c].set(v.id, d); await Y.save(c, v); }); }
   }
   // ชั้นหนังสือ: โฟลเดอร์และที่คั่นหน้า อยู่ในเอกสารเดียว แต่ละช่องใช้ค่าที่แก้ล่าสุด  รุ่นก่อนมองข้ามเอกสารนี้
   const SH = 'shelf~1';
@@ -162,14 +176,15 @@ function makeSync(app) {
     if (ch) { app.savePrefs(); app.shelfMerged(); } if (up) { alive(); const d = JSON.parse(JSON.stringify({ v: 1, m })); await D('books', SH).set(d); remote.set(SH, d); }
   }
   function kick(ms) {
-    if (!db || !remote || prefs.nosync || S.state === 'other' || S.state === 'none') return; ms = ms ?? (big ? 6000 : 900); const at = Date.now() + ms; if (timer && due <= at) return; clearTimeout(timer); due = at; timer = setTimeout(() => { timer = 0; run(); }, ms);
+    if (!db || !remote || prefs.nosync || ['other', 'none', 'off', 'login'].includes(S.state)) return; ms = ms ?? (X ? Math.max(1800, sent + (big ? 15000 : 9000) - Date.now()) : big ? 6000 : 900);   // Drive: ส่งไวเมื่อเพิ่งเริ่มเขียน เขียนต่อเนื่องส่งทุก 9 วินาที
+    const at = Date.now() + ms; if (timer && due <= at) return; clearTimeout(timer); due = at; timer = setTimeout(() => { timer = 0; run(); }, ms);
   }
   async function run() {
     if (running) { again = true; return; } running = true;
     try { do { again = false; await pass(); } while (again); fails = 0; S.at = prefs.syncAt = Date.now(); app.savePrefs(); if (!prefs.nosync) set('ok'); } catch (e) { if (e !== 'stop') trouble(e); } finally { running = false; }
   }
   function trouble(e, dead) {
-    const c = e && e.code; console.warn('sync', c || e); fails++; let ms = Math.min(120000, 4000 * 2 ** fails); if (c === 'revoked' || c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') { db = null; return set('none'); }
+    const c = e && e.code; console.warn('sync', c || e); fails++; let ms = Math.min(120000, 4000 * 2 ** fails); if (c === 'revoked' || c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') { db = null; return set('none'); } if (c === 'login') return set('login');
     if (c === 'quota_exceeded') { set('full'); ms = 300000; } else set(navigator.onLine === false || c === 'unavailable' ? 'offline' : 'retry'); if (dead) setTimeout(() => db && !off && listen(), ms); else kick(ms);
   }
   const alive = () => { if (prefs.nosync || !db || !remote) throw 'stop'; };
@@ -180,7 +195,7 @@ function makeSync(app) {
     try { return C.decPage(await C.unpack(t), app.make); } catch (e) { console.warn('sync page', pid, e); return null; }
   }
   async function pull(b, pid) {
-    const want = b.sy.pr[pid], s = await get(D('pages', pid)); if (!s.exists) { const p = await app.hold(pid); if (p && !p.ghost) b.up[pid] = 1; b.got[pid] = want[1]; return; }
+    const want = b.sy.pr[pid], s = await get(D('pages', pid)); if (!s.exists) { const p = await app.hold(pid), k = pid + '?'; if (p && !p.ghost) b.up[pid] = 1; else if (X && (tries[k] = (tries[k] || 0) + 1) < 4) { setTimeout(() => kick(0), 4000); return; } b.got[pid] = want[1]; return; }
     const v = s.data(), R = await body(pid, v); if (!R) { const k = pid + v.rev; tries[k] = (tries[k] || 0) + 1; if (tries[k] > 3) { const p = await app.hold(pid); if (p && !p.ghost) b.up[pid] = 1; b.got[pid] = want[1]; } else setTimeout(() => kick(0), 3000); return; }
     const p = await app.hold(pid, true); if (app.isOpen(p)) await app.idle(true); alive();
     C.capPage(p, Date.now()); const d = C.mergePage(p, R); delete p.ghost; if (v.bg && !p.bgId) p.bgId = v.bg; p.sy.n2 = Math.max(p.sy.n2 || 1, v.n); p.sy.slot = v.slot;
@@ -190,8 +205,8 @@ function makeSync(app) {
     const p = await app.hold(pid); if (!p || (p.ghost && !p.strokes.length && !p.objs.length && !p.tapes.length && !(p.pics || []).length)) { delete b.up[pid]; return; }
     if (app.isOpen(p)) await app.idle(false); alive(); b.up[pid] = 2;
     try {
-      let lost = false; if (p.bg && !p.bgId) { await lim(getAssets, 90000).catch(() => {}); if (assets) try { p.bgId = (await lim(assets.upload(p.bg, { type: p.bg.type || 'image/jpeg' }), 120000)).id; } catch (e) { if (['quota_or_state', 'too_large', 'unsupported_type', 'invalid_request'].includes(e.code)) lost = true; else throw e; } else lost = true; if (lost) S.noBg = true; if (app.isOpen(p)) await app.idle(false); }
-      for (const o of [...(p.pics || [])]) if (!o.u && !isNote(o)) { await lim(getAssets, 90000).catch(() => {}); let u = null; if (assets) try { u = await app.pics.upload(o, async b => (await lim(assets.upload(b, { type: b.type }), 120000)).id); } catch (e) { if (!['quota_or_state', 'too_large', 'unsupported_type', 'invalid_request'].includes(e.code)) throw e; } if (u) { for (const q of p.pics) if (q.im === o.im) q.u = u; } else S.noBg = true; if (app.isOpen(p)) await app.idle(false); }
+      let lost = false; if (db.has) { if (p.bg && p.bgId && !db.has('blob', p.bgId)) p.bgId = null; for (const o of p.pics || []) if (o.u && !db.has('blob', o.u) && await app.pics.own(o.im)) delete o.u; } if (p.bg && !p.bgId) { await lim(getAssets, 90000).catch(() => {}); if (assets) try { p.bgId = (await lim(assets.upload(p.bg, { type: p.bg.type || 'image/jpeg' }), 120000)).id; } catch (e) { if (['quota_or_state', 'too_large', 'unsupported_type', 'invalid_request'].includes(e.code)) lost = true; else throw e; } else lost = true; if (lost) S.noBg = true; if (app.isOpen(p)) await app.idle(false); }
+      for (const o of [...(p.pics || [])]) if (!o.u && !isNote(o)) { await lim(getAssets, 90000).catch(() => {}); let u = null; if (assets) try { u = await app.pics.upload(o, async b => (await lim(assets.upload(b, { type: b.type }), 120000)).id, db.has && (id => !db.has('blob', id))); } catch (e) { if (!['quota_or_state', 'too_large', 'unsupported_type', 'invalid_request'].includes(e.code)) throw e; } if (u) { for (const q of p.pics) if (q.im === o.im) q.u = u; } else S.noBg = true; if (app.isOpen(p)) await app.idle(false); }
       C.capPage(p, Date.now()); const t = await C.pack(C.encPage(p)), rev = rid(), n = Math.max(1, Math.ceil(t.length / PART)), slot = p.sy.slot === 'a' ? 'b' : 'a'; big = t.length > 60000; alive();
       for (let i = 2; i <= n; i++) await D('parts', `${pid}~${slot}~${i}`).set({ rev, d: t.slice((i - 1) * PART, i * PART) });
       await D('pages', pid).set({ v: 1, rev, n, slot, bg: p.bgId || null, noBg: lost, d: t.slice(0, PART) }); p.sy.slot = slot; p.sy.n2 = Math.max(p.sy.n2 || 1, n);
@@ -199,7 +214,7 @@ function makeSync(app) {
     } catch (e) { b.up[pid] = 1; throw e; }
   }
   const busyBg = new Set();
-  async function bg(p) { if (!p.bgId || p.bg || !/^[\w-]{8,80}$/.test(p.bgId) || busyBg.has(p.id)) return; busyBg.add(p.id); try { const r = await fetch('/_blob/' + p.bgId); if (r.ok) { p.bg = await r.blob(); await app.putPage(p); await app.bgReady(p); } } catch (e) { console.warn('sync bg', e); } finally { busyBg.delete(p.id); } }
+  async function bg(p) { if (!p.bgId || p.bg || !/^[\w-]{8,80}$/.test(p.bgId) || busyBg.has(p.id)) return; busyBg.add(p.id); try { p.bg = await app.getBlob(p.bgId); await app.putPage(p); await app.bgReady(p); } catch (e) { console.warn('sync bg', e); } finally { busyBg.delete(p.id); } }
 
   async function pass() {
     alive(); await app.flush(); const books = () => app.books(), find = id => books().find(b => b.id === id);
@@ -214,10 +229,10 @@ function makeSync(app) {
       delete b.sample; C.capBook(b, Date.now()); if (C.J(C.encBook(b)) === C.J(r)) continue; if (app.isOpenBook(b)) await app.idle(true); C.capBook(b, Date.now()); const m = C.mergeBook(b, r); await app.bookMerged(b, m.gone);
     }
     if (had) await app.dropSamples(); first = false; prefs.synced = 1; app.savePrefs();
-    await shelfPass(); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k]; if (dl || ul) jobs.push([b, k, dl, ul]); } }
-    let left = jobs.length; if (left) set('busy', left);
+    await shelfPass(); await heal(books().filter(b => !b.sample)); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k]; if (dl || ul) jobs.push([b, k, dl, ul]); } }
+    let left = jobs.length; if (left) set('busy', left); if (jobs.some(j => j[3])) sent = Date.now();
     for (const b of l) {
-      for (const [, k, dl, ul] of jobs.filter(j => j[0] === b)) { alive(); if (!b.pages.includes(k)) { left--; continue; } if (dl) await pull(b, k); if (b.up[k] || (ul && !b.sy.pr[k])) await push(b, k); set('busy', --left); }
+      await pool(jobs.filter(j => j[0] === b), POOL, async ([, k, dl, ul]) => { alive(); if (!b.pages.includes(k)) { left--; return; } if (dl) await pull(b, k); if (b.up[k] || (ul && !b.sy.pr[k])) await push(b, k); set('busy', --left); });
       if (!find(b.id)) continue; C.capBook(b, Date.now()); const e = C.encBook(b); if (e.pages.length && C.J(e) !== C.J(remote.get(b.id))) { alive(); const plain = JSON.parse(JSON.stringify(e)); await D('books', b.id).set(plain); remote.set(b.id, plain); }
       await app.putBook(b);
     }
@@ -227,7 +242,7 @@ function makeSync(app) {
 
   /* เสียง: ที่เก็บไฟล์แนบไม่รับไฟล์เสียง จึงเก็บเป็นเอกสารย่อยในพื้นที่ส่วนตัว ทำหลังสมุดเสมอ และหลบให้สมุดทันทีที่มีงานใหม่
      ฐานข้อมูลมี 100 MB ใช้ร่วมกับสมุด เสียงจึงใช้ได้ไม่เกิน AUDIO_MAX ส่วนที่เกินอยู่ในเครื่องที่อัดเท่านั้น */
-  const AUDIO_MAX = app.audioMax || 60e6, to64 = b => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => no(f.error); f.readAsDataURL(b); });
+  const AUDIO_MAX = X ? Infinity : app.audioMax || 60e6, to64 = b => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => no(f.error); f.readAsDataURL(b); });
   const audioUsed = () => { let n = 0; for (const m of app.voice.recs.values()) for (const q of m.segs) if (q.a) n += q.z || 0; return n; };
   const dropAudio = async (id, ns) => { for (const [i, n] of ns.entries()) for (let k = 1; k <= n; k++) await D('audio', `${id}~${i}~${k}`).delete(); };
   async function recPass() {
@@ -251,14 +266,14 @@ function makeSync(app) {
     }
     S.recFull = full;
   }
-  addEventListener('online', () => { fails = 0; if (db && !off) listen(); else kick(0); }); addEventListener('offline', () => db && set('offline')); document.addEventListener('visibilitychange', () => kick(document.hidden ? 0 : 200));
+  addEventListener('online', () => { fails = 0; if (X && !db) { if (S.state === 'offline') startX(); } else if (db && !off && S.state !== 'other') listen(); else kick(0); }); addEventListener('offline', () => db && set('offline')); document.addEventListener('visibilitychange', () => kick(document.hidden ? 0 : 200));
   return {
-    S, start, kick, bg, pending() { if (S.state === 'ok') set('busy', 1); },
+    S, start, kick, bg, leave() { halt(); X.close(); db = null; set('off'); }, pending() { if (S.state === 'ok') set('busy', 1); },
     dropPage(p) { if (p) app.study.del('text', p.id); if (p && p.sy) { list('dropX')['text/' + p.id] = 1; list('drop')[p.id] = [p.sy.n2 || 1, p.bgId || null, [...new Set((p.pics || []).map(o => o.u).filter(Boolean))]]; app.savePrefs(); } },
     dropRec(m) { list('dropRec')[m.id] = [m.mk || 0, m.segs.map(q => q.a || q.w || 0)]; app.savePrefs(); },
     async audio(m, i) { if (!db) return null; const q = m.segs[i]; let t = ''; try { for (let k = 1; k <= q.a; k++) { const d = await get(D('audio', `${m.id}~${i}~${k}`)); if (!d.exists) return null; t += d.data().d; } return new Blob([Uint8Array.from(atob(t), c => c.charCodeAt(0))], { type: q.m }); } catch (e) { console.warn('sync audio', e && e.code); return null; } },
     killBook(b) { app.study.del('cards', b.id); if (b.sy) { list('dropX')['cards/' + b.id] = 1; list('kill')[b.id] = Date.now(); app.savePrefs(); } },
-    async pause(v) { prefs.nosync = v; app.savePrefs(); if (v) { if (off) off(); off = null; remote = null; if (offR) offR(); offR = null; sounds = null; offX.forEach(f => f()); offX = []; clearTimeout(timer); timer = 0; set('paused'); } else await start(); },
+    async pause(v) { prefs.nosync = v; app.savePrefs(); if (v) { halt(); set('paused'); } else await start(); },
     async adopt() { for (const b of app.books()) { delete b.sy; delete b.got; delete b.up; await app.putBook(b); } for (const m of app.voice.recs.values()) { for (const q of m.segs) { delete q.a; delete q.w; } delete m.mkUp; m.up = 1; await app.voice.save(m); } prefs.dropRec = {}; prefs.dropX = {}; for (const c in extra) for (const v of app.study.data[c].values()) { v.up = 1; await app.study.save(c, v); } prefs.uid = uid; prefs.kill = {}; prefs.drop = {}; delete prefs.synced; app.savePrefs(); S.state = 'start'; listen(); }
   };
 }

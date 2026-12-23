@@ -27,7 +27,7 @@ function makePics(app) {
     if (bits.size > 14) { const keep = new Set([...(p.pics || []), ...app.page().pics].map(o => o.im)); for (const k of [...bits.keys()]) { if (bits.size <= 14) break; if (!keep.has(k)) bits.delete(k); } } return got;
   }
   function fetchPic(o, p) {
-    if (busy.has(o.im) || !/^[\w-]{8,80}$/.test(o.u)) return; const j = (async () => { const r = await fetch('/_blob/' + o.u); if (!r.ok) throw Error('blob ' + r.status); const b = await r.blob(); await save({ id: o.im, b, u: o.u }); if (/png/.test(b.type)) clear.add(o.im); bits.set(o.im, await createImageBitmap(b)); app.ready(p); })();
+    if (busy.has(o.im) || !/^[\w-]{8,80}$/.test(o.u)) return; const j = (async () => { const b = await app.getBlob(o.u); await save({ id: o.im, b, u: o.u }); if (/png/.test(b.type)) clear.add(o.im); bits.set(o.im, await createImageBitmap(b)); app.ready(p); })();
     busy.set(o.im, j); j.catch(e => console.warn('pic', e.message)).finally(() => setTimeout(() => busy.delete(o.im), bits.has(o.im) ? 0 : 20000));
   }
 
@@ -83,7 +83,8 @@ function makePics(app) {
   return {
     boot, add, load, compose, all, corners, hit, order, solid, covers, coverMap, liftMap, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
     // ซิงก์: หาที่อยู่ของรูปที่ส่งขึ้นไปแล้ว หรือส่งขึ้นไปตอนนี้
-    async upload(o, up) { const v = await rec(o.im); if (!v) return null; if (!v.u) { v.u = await up(v.b); await save(v); } return v.u; },
+    own: async im => !!((await rec(im)) || {}).b,
+    async upload(o, up, gone) { const v = await rec(o.im); if (!v) return null; if (!v.u || (gone && gone(v.u))) { v.u = await up(v.b); await save(v); } return v.u; },
     async blob(im) { const v = await rec(im); return v && v.b || null; }, async put(b, id) { if (await rec(id)) return; await save({ id, b }); if (/png/.test(b.type)) clear.add(id); },
     async sweep(used) { for (const k of [...bits.keys()]) if (!used.has(k)) bits.delete(k); if (!db) return; for (const k of await run('readonly', s => s.getAllKeys())) if (!used.has(k)) await run('readwrite', s => s.delete(k)); }
   };
