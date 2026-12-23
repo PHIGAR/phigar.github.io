@@ -14,7 +14,7 @@ addEventListener('beforeinstallprompt', e => {
 // ปุ่มย้อนกลับของ Android: ปิดสิ่งที่เปิดซ้อนอยู่ทีละชั้น แล้วค่อยกลับคลังสมุด จากคลังสมุดจึงออกจากแอพ
 (() => {
   const $ = id => document.getElementById(id), on = id => { const e = $(id); return e && !e.hidden; }, tap = id => () => $(id).click(), esc = () => dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  const top = () => on('rst') ? on('rsX') ? tap('rsX') : () => {} : on('pop') ? esc : on('sheet') ? tap('nbX') : on('rev') ? tap('rvX') : on('pages') ? tap('pgClose') : on('replay') ? tap('rpEnd') : on('play') ? tap('plE') : on('shelf') ? document.querySelector('#side [data-v=all].on') ? null : () => document.querySelector('#side [data-v=all]').click() : window.muek && muek.sel ? esc : $('bRead').classList.contains('on') ? tap('bRead') : tap('bShelf');
+  const top = () => on('rst') ? on('rsX') ? tap('rsX') : () => {} : on('pop') ? esc : on('sheet') ? tap('nbX') : on('rev') ? tap('rvX') : on('pages') ? tap('pgClose') : on('replay') ? tap('rpEnd') : on('play') ? tap('plE') : on('shelf') ? document.querySelector('#side [data-v=all].on') ? null : () => document.querySelector('#side [data-v=all]').click() : window.muek && muek.sel ? esc : window.muek && muek.side && muek.side.ref ? () => muek.side.close() : $('bRead').classList.contains('on') ? tap('bRead') : tap('bShelf');
   let guard = false, quiet = false, t;
   const fit = () => { if ($('splash')) return; const w = !!top(); if (w && !guard) { history.pushState({ muek: 1 }, ''); guard = true; } else if (!w && guard) { guard = false; quiet = true; history.back(); } }, soon = () => { clearTimeout(t); t = setTimeout(fit, 350); };
   history.replaceState(null, ''); addEventListener('pointerup', soon, true); addEventListener('keyup', soon, true);
@@ -23,3 +23,10 @@ addEventListener('beforeinstallprompt', e => {
 
 // ทางลัด "สมุดใหม่" จากไอคอนแอพ
 if (new URLSearchParams(location.search).has('new')) { history.replaceState(null, '', './'); const t = setInterval(() => { if (document.getElementById('splash') || !window.muek) return; clearInterval(t); document.getElementById('bShelf').click(); setTimeout(() => { const b = document.querySelector('#books button'); if (b) b.click(); }, 700); }, 150); }
+
+// ไฟล์ที่แชร์เข้ามาหรือเปิดด้วยแอพนี้ → เป็นสมุดใหม่
+(() => {
+  const ready = () => new Promise(r => { const t = setInterval(() => { if (!document.getElementById('splash') && window.muek) { clearInterval(t); r(); } }, 150); }), give = async l => { if (!l.length) return; await ready(); while (muek.job) await new Promise(r => setTimeout(r, 500)); muek.take(l); };
+  if (new URLSearchParams(location.search).has('shared')) { history.replaceState(null, '', './'); (async () => { const c = await caches.open('muek-share'), l = []; for (const k of await c.keys()) { const r = await c.match(k), b = await r.blob(); l.push(new File([b], decodeURIComponent(r.headers.get('x-name') || ''), { type: b.type })); await c.delete(k); } give(l); })().catch(e => console.warn('shared', e)); }
+  if (window.launchQueue) launchQueue.setConsumer(async p => { if (p.files && p.files.length) give(await Promise.all(p.files.map(h => h.getFile()))); });
+})();
