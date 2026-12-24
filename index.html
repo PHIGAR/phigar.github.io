@@ -50,7 +50,7 @@
 </div>
 
 <section id="shelf" hidden>
-  <nav id="side"><h1>สมุดหมึกจริง</h1><button data-v="all" class="on"><svg><use href="#i-book"/></svg>สมุดทั้งหมด</button><button data-v="star"><svg><use href="#i-star"/></svg>รายการโปรด</button><button data-v="trash"><svg><use href="#i-trash"/></svg>ถังขยะ</button><h3>โฟลเดอร์</h3><div id="fold"></div><button id="fNew"><svg><use href="#i-plus"/></svg>โฟลเดอร์ใหม่</button><button id="bBack"><svg><use href="#i-box"/></svg>สำรองและกู้คืน</button></nav>
+  <nav id="side"><h1>สมุดหมึกจริง</h1><button data-v="all" class="on"><svg><use href="#i-book"/></svg>สมุดทั้งหมด</button><button data-v="star"><svg><use href="#i-star"/></svg>รายการโปรด</button><button data-v="trash"><svg><use href="#i-trash"/></svg>ถังขยะ</button><h3>โฟลเดอร์</h3><div id="fold"></div><button id="fNew"><svg><use href="#i-plus"/></svg>โฟลเดอร์ใหม่</button><button id="bBack"><svg><use href="#i-box"/></svg>สำรองและกู้คืน</button><button id="bHelp"><svg><use href="#i-chat"/></svg>แจ้งปัญหา</button></nav>
   <div id="lib"><div class="lh"><h2 id="libT">สมุดทั้งหมด</h2><button id="fMore" class="ib" aria-label="ตัวเลือกโฟลเดอร์" hidden><svg><use href="#i-more"/></svg></button><label id="find" class="find"><svg><use href="#i-find"/></svg><input id="q" type="search" placeholder="ค้นหาสมุดและข้อความ" autocomplete="off"></label><button id="sort" class="tb">ล่าสุด</button><button id="bSync" class="ib"><svg><use href="#i-cloudup"/></svg></button></div><div id="safe" class="note" hidden></div><div id="books"></div></div>
 </section>
 <section id="pages" hidden><div class="lh"><h2>หน้าทั้งหมด</h2><label class="find"><svg><use href="#i-find"/></svg><input id="pq" type="search" placeholder="ค้นหาในสมุดนี้" autocomplete="off"></label><button id="pgMark" class="tb" aria-pressed="false" hidden>ที่คั่นไว้</button><button id="pgClose" class="tb go">เสร็จ</button></div><div id="rd" class="note" hidden></div><div id="thumbs"></div></section>
@@ -106,12 +106,17 @@
 <symbol id="i-split" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM13 5v14M15.500 9h2M15.500 12h2"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3.500h8l4.500 4.500v12.500H6zM14 3.500V8h4.500M12 11v6M9.500 14.500 12 17l2.500-2.500"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.500h16v11.500h-8.500L7 20.500V17H4zM8.500 9.800h7M8.500 13h4.500"/></symbol>
 <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 8.500h16v11H4zM3 4.500h18v4H3zM12 11.500v5M9.800 14.500l2.200 2.200 2.200-2.200"/></symbol>
 </defs></svg>
 <script>
-// ไฟล์ของแอพโหลดไม่ครบ (เน็ตหลุดกลางทาง): บอกและให้ลองใหม่ แทนที่จะค้างอยู่หน้าเปิด
-addEventListener('error', e => { const s = document.getElementById('splash'), t = e.target; if (!s || !t || t.tagName !== 'SCRIPT' || s.querySelector('button')) return; document.getElementById('spT').textContent = 'โหลดไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองใหม่ สมุดยังอยู่ในเครื่อง'; const b = document.createElement('button'); b.className = 'tb go'; b.textContent = 'ลองใหม่'; b.onclick = () => location.reload(); s.append(b); }, true);
+// แอพเปิดไม่ขึ้น: ถ้าเปิดตอนกำลังเปลี่ยนรุ่นพอดี ไฟล์อาจเป็นคนละรุ่น จึงโหลดใหม่ให้เองหนึ่งครั้ง ถ้ายังไม่ได้หรือเน็ตหลุดกลางทาง ให้บอกและมีปุ่มลองใหม่ แทนที่จะค้างอยู่หน้าเปิด
+function muekAgain() { try { if (Date.now() - (+sessionStorage.muekRe || 0) < 60000) return false; sessionStorage.muekRe = Date.now(); } catch (x) { return false; } location.reload(); return true; }
+function muekStop(m) { const s = document.getElementById('splash'); if (!s || s.querySelector('button:not(#spH)')) return; document.getElementById('spT').textContent = m; const b = document.createElement('button'); b.className = 'tb go'; b.textContent = 'ลองใหม่'; b.onclick = () => location.reload(); s.append(b); if (typeof Help !== 'undefined') Help.stuck(); }
+addEventListener('error', e => { const t = e.target, file = t && t.tagName === 'SCRIPT'; if (!document.getElementById('splash') || !file && t !== window || /ResizeObserver|^Script error/.test(e.message || '') || /extension:/.test(e.filename || '')) return; if (file) muekStop('โหลดไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองใหม่ สมุดยังอยู่ในเครื่อง'); else if (!muekAgain()) muekStop('เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง'); }, true);
 </script>
+<script>window.MUEK_HELP={"v": "34d5eac216", "mail": "phipopkunsong@gmail.com", "url": ""}</script>
+<script src="help.js"></script>
 <script>window.MUEK_SYNC={"id": "968744302199-dg3elbc9alht8k4hqb50lgshkpi253bv.apps.googleusercontent.com", "url": "https://muek-login.phipopkunsong.workers.dev/"}</script>
 <script src="drive.js"></script>
 <script src="ink.js"></script>

@@ -1,4 +1,6 @@
 'use strict';
+// หน้าเปิดเป็นรุ่นเก่ากว่าไฟล์นี้ (เปิดแอพตอนกำลังเปลี่ยนรุ่นพอดี): โหลดใหม่หนึ่งครั้ง
+if (typeof Help === 'undefined') try { if (Date.now() - (+sessionStorage.muekRe || 0) > 60000) { sessionStorage.muekRe = Date.now(); location.reload(); } } catch (e) {}
 {
 const $ = id => document.getElementById(id), stage = $('stage'), ov = $('ov'), ox = ov.getContext('2d');
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -12,11 +14,11 @@ let cloud = null, voice = null, ply = null, study = null, glow = null, pics = nu
 /* ---------- ที่เก็บข้อมูลในเครื่อง ---------- */
 const Store = {
   mem: { books: new Map(), pages: new Map() },
-  open() { return new Promise(r => { try { const q = indexedDB.open('muek', 1); q.onupgradeneeded = () => { q.result.createObjectStore('books', { keyPath: 'id' }); q.result.createObjectStore('pages', { keyPath: 'id' }); }; q.onsuccess = () => { this.db = q.result; r(); }; q.onerror = () => r(); } catch (e) { r(); } }); },
+  open() { return new Promise(r => { try { const q = indexedDB.open('muek', 1); q.onupgradeneeded = () => { q.result.createObjectStore('books', { keyPath: 'id' }); q.result.createObjectStore('pages', { keyPath: 'id' }); }; q.onsuccess = () => { this.db = q.result; r(); }; q.onerror = () => { console.warn('store open', q.error); r(); }; } catch (e) { console.warn('store open', e); r(); } }); },
   run(st, mode, f) { return new Promise((r, j) => { const t = this.db.transaction(st, mode), q = f(t.objectStore(st)); t.oncomplete = () => r(q && q.result); t.onerror = t.onabort = () => j(t.error); }); },
-  async put(st, v, quiet) { if (st === 'pages' && reader) reader.fresh([v.id]); if (st === 'books' && !quiet) { if (!v.sample) SyncCore.capBook(v, Date.now()); if (cloud) { if (!v.sample) cloud.pending(); cloud.kick(); } } this.mem[st].set(v.id, v); if (this.db) try { await this.run(st, 'readwrite', s => s.put(v)); if (this.mem[st].get(v.id) === v) this.mem[st].delete(v.id); } catch (e) { toast('บันทึกลงเครื่องไม่สำเร็จ พื้นที่อาจเต็ม'); } },
-  async get(st, id) { const m = this.mem[st].get(id); if (m) return m; if (this.db) try { return await this.run(st, 'readonly', s => s.get(id)); } catch (e) {} },
-  async all(st) { let l = []; if (this.db) try { l = await this.run(st, 'readonly', s => s.getAll()); } catch (e) {} const m = this.mem[st]; return [...l.filter(v => !m.has(v.id)), ...m.values()]; },
+  async put(st, v, quiet) { if (st === 'pages' && reader) reader.fresh([v.id]); if (st === 'books' && !quiet) { if (!v.sample) SyncCore.capBook(v, Date.now()); if (cloud) { if (!v.sample) cloud.pending(); cloud.kick(); } } this.mem[st].set(v.id, v); if (this.db) try { await this.run(st, 'readwrite', s => s.put(v)); if (this.mem[st].get(v.id) === v) this.mem[st].delete(v.id); } catch (e) { console.warn('store put', st, e); toast('บันทึกลงเครื่องไม่สำเร็จ พื้นที่อาจเต็ม'); } },
+  async get(st, id) { const m = this.mem[st].get(id); if (m) return m; if (this.db) try { return await this.run(st, 'readonly', s => s.get(id)); } catch (e) { console.warn('store get', st, e); } },
+  async all(st) { let l = []; if (this.db) try { l = await this.run(st, 'readonly', s => s.getAll()); } catch (e) { console.warn('store all', st, e); } const m = this.mem[st]; return [...l.filter(v => !m.has(v.id)), ...m.values()]; },
   async del(st, id) { if (st === 'pages' && reader) reader.drop(id); this.mem[st].delete(id); if (this.db) await this.run(st, 'readwrite', s => s.delete(id)); }
 };
 const prefs = (() => { try { return JSON.parse(localStorage.muek || '{}'); } catch (e) { return {}; } })();
@@ -761,6 +763,7 @@ $('bMore').onclick = () => openPop($('bMore'), () => {
   if (window.claude || DRV) li('ซิงก์ข้ามเครื่อง', cloudText()[0], () => { closePop(); syncPop($('bMore')); });
   if (reader) li('ค้นหาลายมือ', reader.S.on ? 'เปิด' : 'ปิด', s => { reader.turn(!reader.S.on); s.textContent = reader.S.on ? 'เปิด' : 'ปิด'; });
   tg('เขียนด้วยนิ้ว', 'finger', !penSeen); tg('ขีดทับเพื่อลบ', 'scrub', true); tg('กล่องดินสอ', 'pcase', innerWidth > 820, () => { side.drawCase(); fit(); }); tg('เสียงปากกา', 'sound', true, audio); tg('มิเตอร์ความลื่น', 'hud', false, () => { $('hud').hidden = !prefs.hud; need(); });
+  li('แจ้งปัญหาหรือส่งความเห็น', Help.bad() ? 'พบข้อผิดพลาด' : '', () => { closePop(); Help.open(); });
   li('ล้างหน้านี้', '', () => { closePop(); mark(); page.strokes = []; page.tapes = []; page.objs = []; page.pics = []; clearSel(); sync(); touch(); toast('ล้างแล้ว กดเลิกทำเพื่อเอาคืนได้'); }, true);
 });
 function setScene() { E.flat = desk() ? 0 : 1; $('lamp').hidden = !desk(); E.desk = desk() ? DESKS[prefs.desk || 'ox'][1] : (getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || [239, 238, 235]).slice(0, 3).map(v => v / 255); if (page) setPaper(); placeLamp(); }
@@ -853,6 +856,7 @@ async function backup(l) {
     if (!one || mine().length === 1) { if (!miss) prefs.backAt = Date.now(); savePrefs(); } toast(miss ? `บันทึกแล้ว แต่มี ${miss} รายการที่ยังโหลดมาไม่ครบ ลองใหม่เมื่อมีเน็ต` : 'บันทึกไฟล์แล้ว เก็บไว้นอกเครื่องนี้จะปลอดภัยที่สุด'); if (!$('shelf').hidden) safeBar();
   } catch (e) { console.warn('backup', e); toast(e && e.code === 'declined' ? 'ยังไม่ได้บันทึกไฟล์' : e && e.code === 'host_unavailable' ? 'แอพนี้บันทึกไฟล์ไม่ได้ เปิดลิงก์ในเบราว์เซอร์แทน' : e && (e.name === 'big' || e.code === 'too_large') ? 'ไฟล์ใหญ่เกินไป ลองบันทึกทีละเล่มจากเมนูของสมุด' : 'สำรองไม่สำเร็จ ลองใหม่อีกครั้ง'); } finally { backing = false; }
 }
+$('bHelp').onclick = () => Help.open();
 function backPop() { openPop($('bBack'), () => { H('สำรองและกู้คืน'); const n = mine().length; pop.append(el('p', '', (prefs.backAt ? 'สำรองล่าสุด ' + ago(prefs.backAt) + ' ' : '') + 'ไฟล์เดียวเก็บครบทั้งลายมือ รูป เสียง และโฟลเดอร์'));
   if (!framed || downloads) { if (n) { const b = el('button', 'tb go', `สำรอง ${n} เล่ม`); b.id = 'bkGo'; b.onclick = () => { closePop(); backup(mine()); }; pop.append(b); } else pop.append(el('p', '', 'ยังไม่มีสมุดของคุณให้สำรอง')); }
   if (side.auto.can) { const A = side.auto; H('สำรองเองอัตโนมัติ'); if (!A.on) { pop.append(el('p', '', 'เลือกโฟลเดอร์ครั้งเดียว สมุดที่เปลี่ยนจะถูกเก็บลงไปเอง ถ้าเลือกโฟลเดอร์ของ Google Drive, OneDrive หรือ Dropbox ก็จะมีสำเนาอยู่นอกเครื่องด้วย')); li('เลือกโฟลเดอร์', '', () => { closePop(); A.choose().then(v => v && drawLib()); }).id = 'autoGo'; } else { pop.append(el('p', '', !A.ok ? 'ต้องอนุญาตโฟลเดอร์อีกครั้งก่อน' : A.S.last ? 'เก็บลงโฟลเดอร์ล่าสุด ' + ago(A.S.last) : 'เปิดอยู่')); if (!A.ok) li('อนุญาตโฟลเดอร์', '', () => { closePop(); A.allow(); }); li('เปลี่ยนโฟลเดอร์', '', () => { closePop(); A.choose(); }); li('ปิด', '', () => { closePop(); A.stop(); toast('ปิดแล้ว ไฟล์ที่เก็บไว้ยังอยู่ในโฟลเดอร์'); }); } H('จากไฟล์'); }
@@ -1143,8 +1147,15 @@ async function firstLook() {
   const say = m => { const e = $('spT'); if (e) e.textContent = m; }, t0 = Date.now(); say('กำลังหาสมุดของคุณ'); startCloud();
   for (;;) { await nap(120); const s = cloud.S.state, n = Date.now() - t0, b = books.filter(b => !b.trash).sort((x, y) => y.at - x.at)[0]; if (b) { say(cloud.S.left > 1 ? `เจอสมุดของคุณแล้ว กำลังโหลด เหลือ ${cloud.S.left} หน้า` : 'เจอสมุดของคุณแล้ว กำลังโหลด'); const p = await peek(b.pages[b.last || 0]); if (p && !p.ghost || n > 20000) return; } if (s === 'ok' || ['none', 'other', 'offline', 'retry', 'full'].includes(s) && !b || !b && n > 9000) return; }
 }
+// สถานะของแอพตอนแจ้งปัญหา มีแต่จำนวนและชื่อเครื่องมือ ไม่มีชื่อสมุดหรือสิ่งที่เขียน
+function facts() {
+  const g = E && E.gl, x = g && g.getExtension('WEBGL_debug_renderer_info'), l = books.filter(b => !b.trash), S = cloud && cloud.S, p = page;
+  return [`การ์ดจอ ${g ? g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER) : '?'}`, `สมุด ${l.length} เล่ม ${l.reduce((a, b) => a + b.pages.length, 0)} หน้า${Store.db ? '' : ' เก็บลงเครื่องไม่ได้'}`,
+    p ? `หน้าที่เปิด ${p.strokes.length} เส้น ${p.pics.length} รูป ${p.objs.length} ข้อความ${p.bgId || p.bg ? ' จาก PDF' : ''}${tplOf(p) ? ' แม่แบบ' : ''} ซูม ${view.s.toFixed(2)}` : 'ไม่มีหน้าที่เปิด',
+    `เครื่องมือ ${tool.id}${reading ? ' โหมดอ่าน' : ''}${penSeen ? ' เคยใช้ปากกา' : ''}${desk() ? ' โต๊ะจริง' : ''}${side && side.ref ? ' เปิดจอเทียบ' : ''}, ซิงก์ ${S ? S.state : 'ไม่มี'}${S && S.left ? ' ค้าง ' + S.left : ''}`];
+}
 async function boot() {
-  try { E = new InkEngine($('gl')); } catch (e) { console.error(e); document.body.replaceChildren(el('p', '', 'เบราว์เซอร์นี้ไม่รองรับ WebGL2 ลองเปิดด้วย Chrome, Edge หรือ Safari รุ่นล่าสุด')); return; }
+  try { E = new InkEngine($('gl')); } catch (e) { console.error(e); document.body.replaceChildren(el('p', '', 'เบราว์เซอร์นี้ไม่รองรับ WebGL2 ลองเปิดด้วย Chrome, Edge หรือ Safari รุ่นล่าสุด')); const b = el('button', 'tb', 'แจ้งปัญหา'); b.onclick = Help.open; document.body.append(b); return; }
   pics = makePics({ PW, PH, uid, getBlob, page: () => page, tpl: p => tplOf(p) ? g => paintTpl(g, p) : null, ready(p) { if (p === page) refreshBg(); redrawLib(); } }); page = newPage(); E.paper = { ...PAPERS.white, kind: 3 }; setScene(); layout(); drawTray(); hist(); $('hud').hidden = !prefs.hud; startVoice(); startStudy(); await Promise.all([Store.open(), pics.boot()]); books = await Store.all('books');
   // แม่แบบวาดตัวหนังสือลงภาพ ฟอนต์มาถึงทีหลังจึงต้องวาดใหม่ และข้ามวันแล้ววงวันนี้ต้องย้าย
   if (document.fonts) Promise.all([400, 500, 600].map(w => document.fonts.load(`${w} 20px Anuphan`, 'กข12'))).then(() => { if (tplOf(page)) refreshBg(true); redrawLib(); }).catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden && !flip && !live && tplOf(page)) refreshBg(); });
@@ -1157,10 +1168,11 @@ async function boot() {
     prefs.seeded = 2; savePrefs();
   }
   const o = books.filter(b => !b.trash).sort((a, b) => b.at - a.at)[0]; if (o) await openBook(o); else await showShelf(); $('splash').remove();
+  Help.info = facts; if (Help.died && Date.now() - (prefs.hpAt || 0) > 864e5) { prefs.hpAt = Date.now(); savePrefs(); toast('ครั้งก่อนแอพปิดไปเอง แจ้งเราได้ในเมนูจุดสามจุด'); }
   new ResizeObserver(layout).observe(stage); recChanged(); if (!cloud) startCloud(); if (askedMic()) toast('อนุญาตไมค์แล้ว กดปุ่มไมค์เพื่อเริ่มอัด');
   if (!framed && navigator.storage && navigator.storage.persist && mine().length) navigator.storage.persist().catch(() => {});   // ขอไม่ให้เบราว์เซอร์ล้างสมุดเองเมื่อพื้นที่น้อย
-  $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); flush().then(() => location.reload()); });
+  $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); Help.note('c', 'webgl context lost'); flush().then(() => location.reload()); });
   window.muek = { take, importFiles, syncPop: () => syncPop($('bMore')), get side() { return side; }, get reader() { return reader; }, get beam() { return beam; }, Store, neaten, usePen, get job() { return job; }, get pics() { return pics; }, get sel() { return sel; }, get clip() { return clip; }, addPics, addNote, paste, setTool, setSel, get study() { return study; }, get glow() { return glow; }, backup, openVault, get vault() { return vault; }, setMark, sset, sget, folders, shotPage, showPages, openReview, exportPDF, get voice() { return voice; }, get ply() { return ply; }, startPly, tapAt, get cloud() { return cloud; }, get books() { return books; }, get book() { return book; }, openBook, go, follow, linkAt, jump, tplOf, newBook, get trail() { return trail; }, get E() { return E; }, get page() { return page; }, M, draw, sync, need, B, fit, get view() { return view; }, set view(v) { view = v; applyView(); } };
 }
-boot().catch(e => { console.error(e); const s = $('spT'); if (s && !document.querySelector('#splash button')) s.textContent = 'เปิดแอพไม่สำเร็จ ลองโหลดหน้านี้ใหม่ สมุดยังอยู่ในเครื่อง'; });
+boot().catch(e => { console.error(e); if (!document.querySelector('#splash button:not(#spH)') && !muekAgain()) muekStop('เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง'); });
 }
