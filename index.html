@@ -115,7 +115,7 @@ function muekAgain() { try { if (Date.now() - (+sessionStorage.muekRe || 0) < 60
 function muekStop(m) { const s = document.getElementById('splash'); if (!s || s.querySelector('button:not(#spH)')) return; document.getElementById('spT').textContent = m; const b = document.createElement('button'); b.className = 'tb go'; b.textContent = 'ลองใหม่'; b.onclick = () => location.reload(); s.append(b); if (typeof Help !== 'undefined') Help.stuck(); }
 addEventListener('error', e => { const t = e.target, file = t && t.tagName === 'SCRIPT'; if (!document.getElementById('splash') || !file && t !== window || /ResizeObserver|^Script error/.test(e.message || '') || /extension:/.test(e.filename || '')) return; if (file) muekStop('โหลดไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองใหม่ สมุดยังอยู่ในเครื่อง'); else if (!muekAgain()) muekStop('เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง'); }, true);
 </script>
-<script>window.MUEK_HELP={"v": "84efb88d28", "mail": "phipopkunsong@gmail.com", "url": "https://muek-login.phipopkunsong.workers.dev/report"}</script>
+<script>window.MUEK_HELP={"v": "6975ee08ec", "mail": "phipopkunsong@gmail.com", "url": "https://muek-login.phipopkunsong.workers.dev/report"}</script>
 <script src="help.js"></script>
 <script>window.MUEK_SYNC={"id": "968744302199-dg3elbc9alht8k4hqb50lgshkpi253bv.apps.googleusercontent.com", "url": "https://muek-login.phipopkunsong.workers.dev/"}</script>
 <script src="drive.js"></script>
@@ -128,6 +128,7 @@ addEventListener('error', e => { const t = e.target, file = t && t.tagName === '
 <script src="tidy.js"></script>
 <script src="side.js"></script>
 <script src="plan.js"></script>
+<script src="hand.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
 </body>

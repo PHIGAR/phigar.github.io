@@ -161,12 +161,17 @@ function makeSync(app) {
     off = db.collection(`${root}/books`).onSnapshot(q => { if (q.metadata.fromCache) return; clearTimeout(t); const m = new Map(); q.docs.forEach(d => m.set(d.id, d.data())); remote = m; kick(60); }, e => { clearTimeout(t); off = null; remote = null; trouble(e, true); }); if (!offR) listenR(); if (!offX.length) listenX();
   }
   function listenR() { if (offR) offR(); offR = db.collection(`${root}/recs`).onSnapshot(q => { if (q.metadata.fromCache) return; const m = new Map(); q.docs.forEach(d => m.set(d.id, d.data())); sounds = m; kick(60); }, e => { offR = null; console.warn('sync recs', e.code); setTimeout(() => db && !offR && !prefs.nosync && listenR(), 30000); }); }
-  const extra = { text: null, cards: null };   // ข้อความที่อ่านจากลายมือ และผลทบทวน
+  const extra = { text: null, cards: null, hand: null };   // ข้อความที่อ่านจากลายมือ ผลทบทวน และแบบตัวอักษรที่เจ้าของสอนไว้
   function listenX() { offX.forEach(f => f()); offX = Object.keys(extra).map(c => db.collection(`${root}/${c}`).onSnapshot(q => { if (q.metadata.fromCache) return; extra[c] = new Map(); q.docs.forEach(d => extra[c].set(d.id, d.data())); kick(60); }, e => { extra[c] = null; console.warn('sync', c, e.code); })); }
+  // ลายมือที่สอนไว้ แบ่งเป็นเอกสารละชุดตัวอักษร รวมกันทีละตัว ตัวที่แก้ล่าสุดชนะ
+  async function handPass() {
+    const H = app.hand && app.hand(), m = extra.hand; if (!H || !m) return; for (const [id, r] of m) await H.merge(id, r);
+    for (const id of H.want(m)) { alive(); const d = await H.doc(id); if (d.d.length > PART) { console.warn('sync hand', id, d.d.length); continue; } try { await D('hand', id).set(d); } catch (e) { H.fail(id); throw e; } m.set(id, d); await H.sent(id, d); }
+  }
   async function extraPass() {
     const Y = app.study, drop = list('dropX'), own = new Set(), bk = new Set(); for (const b of app.books()) if (!b.sample) { bk.add(b.id); b.pages.forEach(p => own.add(p)); }
     for (const k in drop) { const [c, id] = k.split('/'); await D(c, id).delete(); if (extra[c]) extra[c].delete(id); delete drop[k]; app.savePrefs(); }
-    for (const c in extra) if (extra[c]) { for (const [id, r] of extra[c]) await Y.merge(c, id, r); await pool([...Y.data[c].values()].filter(v => (v.up || (db.has && !extra[c].has(v.id))) && (c === 'text' ? own : bk).has(v.id)), POOL, async v => { alive(); const d = JSON.parse(JSON.stringify(Y.doc(c, v))); v.up = 0; try { await D(c, v.id).set(d); } catch (e) { v.up = 1; throw e; } extra[c].set(v.id, d); await Y.save(c, v); }); }
+    await handPass(); for (const c in Y.data) if (extra[c]) { for (const [id, r] of extra[c]) await Y.merge(c, id, r); await pool([...Y.data[c].values()].filter(v => (v.up || (db.has && !extra[c].has(v.id))) && (c === 'text' ? own : bk).has(v.id)), POOL, async v => { alive(); const d = JSON.parse(JSON.stringify(Y.doc(c, v))); v.up = 0; try { await D(c, v.id).set(d); } catch (e) { v.up = 1; throw e; } extra[c].set(v.id, d); await Y.save(c, v); }); }
   }
   // ชั้นหนังสือ: โฟลเดอร์และที่คั่นหน้า อยู่ในเอกสารเดียว แต่ละช่องใช้ค่าที่แก้ล่าสุด  รุ่นก่อนมองข้ามเอกสารนี้
   const SH = 'shelf~1';
@@ -274,6 +279,6 @@ function makeSync(app) {
     async audio(m, i) { if (!db) return null; const q = m.segs[i]; let t = ''; try { for (let k = 1; k <= q.a; k++) { const d = await get(D('audio', `${m.id}~${i}~${k}`)); if (!d.exists) return null; t += d.data().d; } return new Blob([Uint8Array.from(atob(t), c => c.charCodeAt(0))], { type: q.m }); } catch (e) { console.warn('sync audio', e && e.code); return null; } },
     killBook(b) { app.study.del('cards', b.id); if (b.sy) { list('dropX')['cards/' + b.id] = 1; list('kill')[b.id] = Date.now(); app.savePrefs(); } },
     async pause(v) { prefs.nosync = v; app.savePrefs(); if (v) { halt(); set('paused'); } else await start(); },
-    async adopt() { for (const b of app.books()) { delete b.sy; delete b.got; delete b.up; await app.putBook(b); } for (const m of app.voice.recs.values()) { for (const q of m.segs) { delete q.a; delete q.w; } delete m.mkUp; m.up = 1; await app.voice.save(m); } prefs.dropRec = {}; prefs.dropX = {}; for (const c in extra) for (const v of app.study.data[c].values()) { v.up = 1; await app.study.save(c, v); } prefs.uid = uid; prefs.kill = {}; prefs.drop = {}; delete prefs.synced; app.savePrefs(); S.state = 'start'; listen(); }
+    async adopt() { for (const b of app.books()) { delete b.sy; delete b.got; delete b.up; await app.putBook(b); } for (const m of app.voice.recs.values()) { for (const q of m.segs) { delete q.a; delete q.w; } delete m.mkUp; m.up = 1; await app.voice.save(m); } prefs.dropRec = {}; prefs.dropX = {}; for (const c in app.study.data) for (const v of app.study.data[c].values()) { v.up = 1; await app.study.save(c, v); } if (app.hand && app.hand()) app.hand().all(); prefs.uid = uid; prefs.kill = {}; prefs.drop = {}; delete prefs.synced; app.savePrefs(); S.state = 'start'; listen(); }
   };
 }

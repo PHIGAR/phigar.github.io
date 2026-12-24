@@ -28,7 +28,7 @@ function makeVault(app) {
 
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }, plain = o => JSON.parse(JSON.stringify(o));
   // สมุดหลายเล่ม → ไฟล์เดียว  คืน {blob, miss} โดย miss คือจำนวนหน้าหรือเสียงที่ยังโหลดมาไม่ครบ
-  async function save(books, step) {
+  async function save(books, step, hand) {
     const z = zipper(), M = { app: 'muek', v: 1, at: Date.now(), books: [], pages: {}, imgs: {}, recs: [], text: {} }; let miss = 0, i = 0; const n = books.reduce((a, b) => a + b.pages.length, 0);
     for (const b of books) {
       const cards = app.study.data.cards.get(b.id); M.books.push({ id: b.id, title: b.title, cov: b.cov, star: !!b.star, at: b.at, last: b.last || 0, folder: app.folderOf(b), pages: [...b.pages], marks: b.pages.filter(app.marked), ...(cards ? { cards: cards.c } : {}) });
@@ -41,7 +41,7 @@ function makeVault(app) {
       }
       for (const r of app.voice.of(b.id)) { const q = plain({ id: r.id, book: b.id, at: r.at, title: r.title, len: r.len, marks: r.marks || [], nav: r.nav || [], segs: [] }); for (const [k, s] of r.segs.entries()) { const a = await app.audio(r, k), f = a && `audio/${r.id}-${k + 1}.${/mp4/.test(s.m) ? 'm4a' : /ogg/.test(s.m) ? 'ogg' : 'webm'}`; if (a) await z.add(f, a); else miss++; q.segs.push({ o: s.o, d: s.d, m: s.m, f: f || null }); } M.recs.push(q); }
     }
-    await z.add('muek.json', JSON.stringify(M), true); return { blob: z.end(), miss };
+    if (hand) M.hand = hand; await z.add('muek.json', JSON.stringify(M), true); return { blob: z.end(), miss };
   }
 
   /* เปิดไฟล์สำรอง: ข้อมูลในไฟล์อาจมาจากคนอื่นหรือถูกแก้ จึงรับเฉพาะชนิดและช่วงที่รู้จัก */

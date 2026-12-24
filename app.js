@@ -148,7 +148,7 @@ const shot = () => ({ s: page.strokes.slice(), t: page.tapes.map(t => ({ ...t })
 function mark() { undo.push(shot()); if (undo.length > 150) undo.shift(); redo = []; hist(); }
 function hist() { $('bUndo').disabled = !undo.length; $('bRedo').disabled = !redo.length; }
 function swap(a, b) { if (!a.length || live) return; b.push(shot()); const q = a.pop(); page.strokes = q.s; page.tapes = q.t; page.objs = q.o; page.pics = q.g || []; selText = null; clearSel(); sync(); hist(); touch(); }
-$('bUndo').onclick = () => swap(undo, redo); $('bRedo').onclick = () => swap(redo, undo);
+$('bUndo').onclick = () => { if (queue.length) endQueue(); swap(undo, redo); if (hand && hand.on) hand.undone(); }; $('bRedo').onclick = () => swap(redo, undo);
 // พื้นหลังของหน้า = PDF กับรูปที่แปะไว้ ประกอบใหม่เฉพาะเมื่อมีอะไรเปลี่ยน
 let bgSig = '', lift = null;
 function refreshBg(force) {
@@ -173,7 +173,7 @@ async function getPage(id) {
   if (p.bg && !p.bmp) p.bmp = await createImageBitmap(p.bg).catch(() => null); if (p.pics.length) await pics.load(p);
   if (cache.size > 9) for (const [k, v] of cache) if (v !== page && v !== p && !dirtyPages.has(v)) { cache.delete(k); break; } return p;
 }
-function usePage(p, i) { page = p; pi = i; if (lift) { lift = null; E.setLift(null); } if (!sel) $('selbar').hidden = true; refreshBg(true); setPaper(); E.more = Math.min(3, book.pages.length - 1 - i); sync(); undo = []; redo = []; hist(); selText = null; book.last = i; pageNo(); waitNote(); if (voice) { recChanged(); if (voice.same(book.id)) voice.onPage(p.id); } }
+function usePage(p, i) { if (queue.length) endQueue(); page = p; pi = i; if (lift) { lift = null; E.setLift(null); } if (!sel) $('selbar').hidden = true; refreshBg(true); setPaper(); E.more = Math.min(3, book.pages.length - 1 - i); sync(); undo = []; redo = []; hist(); selText = null; book.last = i; pageNo(); waitNote(); if (voice) { recChanged(); if (voice.same(book.id)) voice.onPage(p.id); } }
 // หน้าที่รู้ว่ามีอยู่แต่เนื้อหายังมาไม่ถึงเครื่องนี้ บอกให้รู้ ไม่ปล่อยเป็นหน้าว่าง
 function waitNote() { const w = $('wait'), s = cloud ? cloud.S.state : 'start'; w.hidden = !(page && page.ghost && !page.strokes.length); if (!w.hidden) w.textContent = s === 'offline' ? 'หน้านี้ยังไม่ได้โหลดมาเครื่องนี้ ต่อเน็ตแล้วจะมาเอง' : 'กำลังโหลดหน้านี้'; }
 function pageNo() { const nm = Plan.virt(page.id) && Plan.label(page.id); $('pno').textContent = nm || `${pi + 1} / ${book.pages.length}`; $('pno').title = nm ? `หน้า ${pi + 1} จาก ${book.pages.length}` : ''; $('bPrev').disabled = !pi; E.more = Math.min(3, book.pages.length - 1 - pi); }
@@ -210,7 +210,7 @@ let trail = [], tapW = null;
 // บนจอเล็ก ช่องวันที่จิ๋วเกินนิ้ว จึงพาไปหน้าเดือนนั้นแทน
 function linkAt(x, y) { const f = l => { for (let i = l.length; i--;) { const [a, b, w, h, to] = l[i]; if (x >= a && x <= a + w && y >= b && y <= b + h) return h * view.s < 15 && /^d\d{4}$/.test(to) ? 'm' + to.slice(1, 3) : to; } return null; }, s = tplOf(page), n = s && f(Plan.links(s)); if (n) return { to: n, nav: true }; const u = page.links && f(page.links); return u ? { to: u } : null; }
 function planAt(k) { const o = Plan.parse(tplOf(page)); if (k === 'today') { k = Plan.today(o); if (!k) { toast(`แพลนเนอร์เล่มนี้เป็นของปี ${o.y + 543}`); return -2; } } const j = book.pages.indexOf(o.base + k); return j >= 0 ? j : book.pages.findIndex(id => { const q = Plan.parse(id); return q && q.y === o.y && q.key === k; }); }
-function follow(l) { if (/^(https?|mailto):/i.test(l.to)) return webPop(l.to); const j = l.nav ? planAt(l.to) : book.pages.indexOf(l.to); if (j === -1) toast('หน้าที่ลิงก์นี้พาไปไม่อยู่ในสมุดแล้ว'); if (j < 0) return; if (j === pi) { if (l.to === 'today') toast('หน้านี้คือวันนี้'); return; } jump(j); }
+function follow(l) { if (l.hand) return hand.tap(...l.hand); if (/^(https?|mailto):/i.test(l.to)) return webPop(l.to); const j = l.nav ? planAt(l.to) : book.pages.indexOf(l.to); if (j === -1) toast('หน้าที่ลิงก์นี้พาไปไม่อยู่ในสมุดแล้ว'); if (j < 0) return; if (j === pi) { if (l.to === 'today') toast('หน้านี้คือวันนี้'); return; } jump(j); }
 function jump(j) { if (flip || live || rep || queue.length) return; trail.push(page.id); if (trail.length > 40) trail.shift(); drawTrail(); go(j > pi ? 1 : -1, null, j); }
 const drawTrail = () => { $('bJump').hidden = !trail.length; };
 $('bJump').onclick = () => { if (flip || live || rep || queue.length) return; let j = -1; while (trail.length && (j < 0 || j === pi)) j = book.pages.indexOf(trail.pop()); drawTrail(); if (j >= 0 && j !== pi) go(j > pi ? 1 : -1, null, j); };
@@ -267,7 +267,7 @@ addEventListener('pointermove', e => { if (e.pointerType === 'pen') { hovAt = no
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === penId) penUp(); if (palms.has(e.pointerId)) { e.stopImmediatePropagation(); setTimeout(() => palms.delete(e.pointerId), 500); } }, true);
 addEventListener('click', e => { if (palms.has(e.pointerId)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 stage.addEventListener('pointerdown', e => {
-  if (e.target.closest('#ruler,#lamp')) return; if (glow) { glow = null; need(); } const was = !!editing; stopEdit(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); audio(); if (rep || flip || queue.length) return;
+  if (e.target.closest('#ruler,#lamp')) return; if (glow) { glow = null; need(); } const was = !!editing; stopEdit(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); audio(); if (queue.length) { endQueue(); return; } if (rep || flip) return;
   const [x, y] = local(e); P.set(e.pointerId, { x, y, x0: x, y0: y, type: e.pointerType, t: performance.now() }); try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === 'pen' && !penSeen) { penSeen = true; if (prefs.finger === undefined) toast('เจอปากกาแล้ว นิ้วจะใช้เลื่อนกระดาษแทน'); }
   const tch = [...P.values()].filter(p => p.type === 'touch');
@@ -278,7 +278,7 @@ stage.addEventListener('pointerdown', e => {
   if (pen && (e.button === 5 || e.button === 2 || e.buttons & 34) && tool.id !== 'erase') { rubFrom = tool; tool = T.erase; begin(e, px, py); return; }   // ปุ่มข้างด้ามหรือปลายยางลบ ลบได้โดยไม่ต้องสลับเครื่องมือ
   if (px > PW - 60 && px < PW + 24 && py > PH - 60 && py < PH + 24) { cornerDrag = [px, py]; go(1, cornerDrag); return; }
   if (tool.id === 'text' && (was || selText)) { selText = null; drawTapes(); P.delete(e.pointerId); return; }
-  const lk = !sel && linkAt(px, py); if (lk && lk.nav) { tapW = { id: e.pointerId, e, x: px, y: py, k: lk, t: setTimeout(wake, 450) }; return; }
+  const lk = !sel && (linkAt(px, py) || hand && hand.on && { nav: 1, hand: [px, py] }); if (lk && lk.nav) { tapW = { id: e.pointerId, e, x: px, y: py, k: lk, t: setTimeout(wake, 450) }; return; }
   begin(e, px, py);
 });
 let cornerDrag = null;
@@ -297,12 +297,12 @@ function up(e) {
   const had = P.delete(e.pointerId); if (!had) return; if (tapW && tapW.id === e.pointerId) { const w = tapW; tapW = null; clearTimeout(w.t); if (e.type === 'pointerup') follow(w.k); return; }
   if (cornerDrag) { const c = cornerDrag; cornerDrag = null; const f = flip; if (!f) return; f.drag = null; f.start = [...c]; f.u = 0; f.to = 1; if (c[0] > PW * .62) f.back0 = true; else whoosh(); need(); return; }
   if (pan && pan.last && !pan.swiped && Math.abs(pan.k - 1) < .12 && PW * view.s <= E.w + 4) { const dx = pan.last[0] - pan.c[0], dy = pan.last[1] - pan.c[1]; if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) { P.clear(); pan = null; stage.style.cursor = ''; go(dx < 0 ? 1 : -1); return; } }
-  if (pan) { if (P.size) { if (pan.n > 1 && pan.moved > 12) startPan(1); return; } if (pan.n > 1 && pan.moved < 12 && performance.now() - pan.t < 280) $('bUndo').click(); const tap = pan.n === 1 && pan.moved < 7 && e.type === 'pointerup', quick = performance.now() - pan.t < 450; pan = null; stage.style.cursor = ''; if (tap) { const k = quick && !ply && (reading || e.pointerType === 'touch') && linkAt(...toPage(...local(e))); if (k) follow(k); else if (reading || ply) tapAt(...local(e)); } return; }
+  if (pan) { if (P.size) { if (pan.n > 1 && pan.moved > 12) startPan(1); return; } if (pan.n > 1 && pan.moved < 12 && performance.now() - pan.t < 280) $('bUndo').click(); const tap = pan.n === 1 && pan.moved < 7 && e.type === 'pointerup', quick = performance.now() - pan.t < 450; pan = null; stage.style.cursor = ''; if (tap) { const k = quick && !ply && (reading || e.pointerType === 'touch') && (linkAt(...toPage(...local(e))) || hand && hand.on && !reading && { hand: toPage(...local(e)) }); if (k) follow(k); else if (reading || ply) tapAt(...local(e)); } return; }
   if (live) e.type === 'pointercancel' ? cancelLive() : end(e);
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up); stage.addEventListener('lostpointercapture', up); stage.addEventListener('contextmenu', e => e.preventDefault());
 stage.addEventListener('wheel', e => { e.preventDefault(); if (flip) return; if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0022 * (e.deltaMode ? 20 : 1))); else { view = { ...view, x: view.x - (e.shiftKey ? e.deltaY : e.deltaX), y: view.y - (e.shiftKey ? 0 : e.deltaY) }; applyView(); } }, { passive: false });
-for (const t of ['touchmove', 'gesturestart']) document.addEventListener(t, e => { if (!e.target.closest('#pop,#shelf,#pages,#sheet,#selbar,#tray,#opts,input,.tx')) e.preventDefault(); }, { passive: false });
+for (const t of ['touchmove', 'gesturestart']) document.addEventListener(t, e => { if (!e.target.closest('#pop,#shelf,#pages,#sheet,#selbar,#tray,#opts,input,textarea,.hs,.hp,.tx')) e.preventDefault(); }, { passive: false });
 function zoomAt(x, y, k) { const s = clamp(view.s * k, .15, 24), r = s / view.s; view = { s, x: x - (x - view.x) * r, y: y - (y - view.y) * r }; applyView(); }
 
 const tiltOf = e => e.pointerType === 'pen' ? clamp((Math.hypot(e.tiltX || 0, e.tiltY || 0) - 28) / 35, 0, 1) : 0;
@@ -518,6 +518,7 @@ function showSel() {
   if (nt.length) add('สีโน้ต', x => openPop(x, () => { H('สีโน้ตแปะ'); pop.append(noteRow(i => { closePop(); set(nt, o => o.im = 'n' + i); })); }, true));
   if (sel.pics.length) add('ลำดับ', x => openPop(x, () => { li('ไว้บนสุด', '', () => { closePop(); mark(); raise(); bounds(); sync(); showSel(); touch(); }); li('ไว้ล่างสุด', '', () => { closePop(); let z = Math.min(...page.pics.map(o => o.z || 0)) - sel.pics.length; set(pics.order(sel.pics), o => o.z = z++); }); }, true));
   if (study && study.can && sel.list.some(s => s.b !== B.HL)) add('เป็นตัวพิมพ์', async x => { x.textContent = 'กำลังอ่าน'; x.disabled = true; await inkToText(s0); if (sel === s0) showSel(); });
+  if (sel.objs.length === 1 && !sel.list.length && !sel.pics.length && !sel.tapes.length) add('เป็นลายมือ', async x => { x.disabled = true; await textToHand(s0.objs[0]); });
   if (sel.list.filter(s => s.b !== B.HL && s.b !== B.SMEAR).length > 5) add('จัดให้เรียบ', neaten);
   add('คัดลอก', () => copySel()); add('ตัด', () => copySel(true)); add('ทำสำเนา', () => place(grabSel(), 24, 24)); add('เก็บเป็นสติกเกอร์', () => { side.keep(grabSel()); clearSel(); need(); }); add('ลบ', killSel); placeSel();
 }
@@ -543,7 +544,7 @@ async function addPics(files, at) {
   if (bad) toast(out.length ? `เปิดรูปไม่ได้ ${bad} รูป` : 'เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG'); if (!out.length) return; for (let i = 0; i < 40 && (live || flip); i++) await nap(100); if (page !== p) { toast('เปลี่ยนหน้าไปก่อน จึงยังไม่ได้วางรูป'); return; } putPics(out);
 }
 async function addSnip(blob, w, h) { const p = page, q = await pics.add(blob), [x, y] = midView(); for (let i = 0; i < 40 && (live || flip); i++) await nap(100); if (page !== p) return; putPics([{ id: uid(), im: q.im, x: Math.round(clamp(x, w / 2 + 10, PW - w / 2 - 10)), y: Math.round(clamp(y, h / 2 + 10, PH - h / 2 - 10)), w: Math.round(w), h: Math.round(h), a: 0, st: 0, z: topZ(), ov: 1 }]); }
-const usable = () => book && $('rst').hidden && $('shelf').hidden && $('pages').hidden && $('sheet').hidden && $('rev').hidden && !rep && !ply && !flip && !queue.length;
+const usable = () => book && !$('hw') && $('rst').hidden && $('shelf').hidden && $('pages').hidden && $('sheet').hidden && $('rev').hidden && !rep && !ply && !flip && !queue.length;
 addEventListener('copy', e => { if (sel && clip && !(e.target.closest && e.target.closest('input,textarea,[contenteditable]'))) { e.preventDefault(); e.clipboardData.setData('text/plain', 'muek:' + clip.key); } });
 addEventListener('paste', e => {
   if (!usable() || e.target.closest && e.target.closest('input,textarea,[contenteditable]')) return; const d = e.clipboardData, f = [...d.files].filter(q => q.type.startsWith('image/')), s = d.getData('text/plain'); if (reading) setRead(false);
@@ -559,6 +560,7 @@ function drawOverlay() {
   if (ply && ply.ghost) { ox.save(); ox.transform(view.s, 0, 0, view.s, view.x, view.y); ox.lineCap = ox.lineJoin = 'round'; ox.setLineDash([]); ox.lineWidth = 2.4; ox.globalAlpha = .2; ox.strokeStyle = (PAPERS[page.paper] || {}).dark ? '#fff' : '#25304d'; ox.stroke(ply.ghost); ox.restore(); }
   if (glow && glow.id === page.id && !rep) { ox.save(); ox.setLineDash([]); ox.lineWidth = 2; ox.fillStyle = 'rgba(255,196,0,.22)'; ox.strokeStyle = '#e09a00'; for (const b of glow.bb) { const p = S(b[0] - 7, b[1] - 6), q = S(b[2] + 7, b[3] + 6); ox.beginPath(); ox.roundRect(p[0], p[1], q[0] - p[0], q[1] - p[1], 7); ox.fill(); ox.stroke(); } ox.restore(); }
   if (reading && page && page.links && !rep && !flip) { ox.save(); ox.setLineDash([]); ox.lineWidth = 1.2; ox.strokeStyle = 'rgba(53,101,224,.38)'; for (const l of page.links) { const [a, b] = S(l[0], l[1]); ox.beginPath(); ox.roundRect(a, b, l[2] * view.s, l[3] * view.s, 4); ox.stroke(); } ox.restore(); }
+  const ct = hand && page && !flip && !rep && hand.caret(); if (ct && !ct.off) { const [x, y] = S(ct.x, ct.y), h = ct.h * view.s; ox.save(); ox.setLineDash([]); ox.strokeStyle = '#3565e0'; ox.lineCap = 'round'; ox.globalAlpha = .35; ox.lineWidth = 1.5; ox.beginPath(); ox.moveTo(x, y + 3); ox.lineTo(S(ct.x1, 0)[0], y + 3); ox.stroke(); if (!ct.on) { ox.globalAlpha = 1; ox.lineWidth = 2.5; ox.beginPath(); ox.moveTo(x, y + 2); ox.lineTo(x, y - Math.max(14, h * 1.35)); ox.stroke(); ox.fillStyle = '#3565e0'; ox.beginPath(); ox.arc(x, y + 3, 4, 0, 7); ox.fill(); } ox.restore(); }
   if (beam.length || tool.id === 'laser') drawBeam(S);
   if (live && live.gap) { const y0 = S(0, live.gap.y)[1], y1 = S(0, live.gap.y + (live.T ? live.T.dy : 0))[1], a = S(0, 0)[0], z = S(PW, 0)[0]; ox.save(); ox.setLineDash([]); ox.fillStyle = 'rgba(53,101,224,.13)'; ox.fillRect(a, Math.min(y0, y1), z - a, Math.abs(y1 - y0)); ox.strokeStyle = '#3565e0'; ox.lineWidth = 2; ox.beginPath(); for (const y of [y0, y1]) { ox.moveTo(a, y); ox.lineTo(z, y); } ox.stroke(); ox.restore(); return; }
   if (lasso) dash(() => { ox.beginPath(); lasso.forEach((p, i) => ox[i ? 'lineTo' : 'moveTo'](...S(...p))); });
@@ -584,7 +586,7 @@ rl.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); rul
 function toggleRuler() { rl.hidden = !rl.hidden; $('bRuler').classList.toggle('on', !rl.hidden); ruler.x = E.w / 2; ruler.y = E.h * .5; placeRuler(); }
 
 /* ---------- ย้อนดูการเขียน ---------- */
-function startReplay() {
+function startReplay() { hand.close();
   stopPly();  if (rep || flip || !page.strokes.length) { if (!page.strokes.length) toast('หน้านี้ยังไม่มีลายมือให้ย้อนดู'); return; } clearSel(); closePop(); let t = 0; const ev = page.strokes.map(s => { const d = clamp(s.p[s.p.length - 1] || 0, 40, 6000), r = { a: t, d, n: Math.max(1, s.p.length / PS - 1), hl: s.b === B.HL, s }; t += d + 90; return r; });
   rep = { ev, len: t, t: 0, on: true, x: clamp(t / 14000, 1, 40) }; $('rpX').textContent = 'ปกติ'; rep.base = rep.x; $('replay').hidden = false; $('dock').classList.add('away'); $('objs').style.opacity = 0; $('pager').hidden = true; icon($('rpPlay'), 'pause'); need();
 }
@@ -598,17 +600,29 @@ $('rpX').onclick = () => { const o = [1, 2, 4, .5], k = o[(o.indexOf(rep.x / rep
 $('rpEnd').onclick = () => { rep = null; E.limit = null; hush(); E.dirty = true; $('replay').hidden = true; $('dock').classList.toggle('away', reading); $('pager').hidden = false; $('objs').style.opacity = ''; need(); };
 
 /* ---------- ให้ปากกาเขียนเองจากข้อความที่พิมพ์ ---------- */
-let queue = [], qp = null;
+let queue = [], qp = null, hand = null;
 function stepQueue(ts) {
-  if (!qp) qp = { t: 0, last: ts, done: [] }; const dt = Math.min(150, ts - qp.last); qp.last = ts; qp.t += dt * qp.k0(); let s = queue[0];
-  while (s && qp.t >= s.p[s.p.length - 1] + 15) { qp.t -= s.p[s.p.length - 1] + 15; s.born = performance.now() / 1000; page.strokes.push(s); E.append(s); qp.done.push(s); queue.shift(); s = queue[0]; }
-  if (s) { let k = PS; while (k < s.p.length && s.p[k + 4] < qp.t) k += PS; E.live = { ...s, p: s.p.subarray(0, k), born: performance.now() / 1000, _g: null }; scratch(s.b, .8); } else { E.live = null; hush(); const d = qp.done; qp = null; touch(); setTool('lasso'); setSel(d); toast('ลากเพื่อย้ายตำแหน่งได้'); }
+  const q = qp, dt = Math.min(150, ts - q.last); q.last = ts; q.t += dt * q.k0(); let s = queue[0];
+  while (s && q.t >= s.p[s.p.length - 1] + 15) { q.t -= s.p[s.p.length - 1] + 15; s.born = performance.now() / 1000; page.strokes.push(s); E.append(s); queue.shift(); s = queue[0]; }
+  if (!s) return endQueue(); if (q.cur !== s) { q.cur = s; q.to = seeAt(s.bb[0], s.bb[1], s.bb[2], s.bb[3]); } if (q.to) { const dx = q.to.x - view.x, dy = q.to.y - view.y; if (Math.abs(dx) + Math.abs(dy) < 1) q.to = null; else { view = { ...view, x: view.x + dx * .22, y: view.y + dy * .22 }; applyView(); } }
+  let k = PS; while (k < s.p.length && s.p[k + 4] < q.t) k += PS; E.live = { ...s, p: s.p.subarray(0, k), born: performance.now() / 1000, _g: null }; scratch(s.b, .8);
 }
-async function writeText(txt) {
-  await Promise.race([document.fonts.load('88px Mali', txt), new Promise(r => setTimeout(r, 2500))]); const t = tool.b !== undefined && tool.b !== B.HL ? tool : T.fountain, b = t.b === B.METAL && t.c === HOLO ? B.HOLO : t.b;
-  const top = toPage(0, 110)[1], y = Math.max(120, top + 40, ...page.strokes.filter(s => s.bb[1] < toPage(0, E.h * .6)[1] && s.bb[3] > top).map(s => s.bb[3] + 60), ...page.objs.filter(o => o.y > top && o.y < toPage(0, E.h * .6)[1]).map(o => o.y + o.size * 1.45 * wrapText(o).length + 60), ...page.tapes.filter(t => t.y > top && t.y < toPage(0, E.h * .6)[1]).map(t => t.y + t.h / 2 + 60)); const st = textToStrokes(txt, { x: 100, y, size: 44, b, c: t.c, w: Math.min(t.w, 12), maxW: 800, lead: 68 });
-  if (!st.length) return; st.forEach(onTop); mark(); const total = st.reduce((n, s) => n + s.p[s.p.length - 1] + 15, 0), sp = Math.max(1.2, total / 6000); queue = st; qp = { t: 0, last: performance.now(), done: [], k0: () => sp }; need();
+// เขียนที่เหลือให้จบทันที ใช้ตอนแตะจอ ออกจากแอพ หรือกำลังจะเปลี่ยนหน้า
+function endQueue() { const q = qp; if (!q) return; const l = queue; queue = []; qp = null; E.live = null; hush(); if (l.length) { for (const s of l) page.strokes.push(s); sync(); } touch(); need(); q.then(); }
+document.addEventListener('visibilitychange', () => document.hidden && endQueue());
+// คืนมุมมองใหม่เมื่อกรอบนี้อยู่นอกส่วนที่มองเห็น ไม่อย่างนั้นคืน null
+function seeAt(x0, y0, x1, y1) { const lo = dockBottom() + 14, hi = Math.min(E.h, hand ? hand.top() : E.h) - 16, a = y0 * view.s + view.y, b = y1 * view.s + view.y, l = x0 * view.s + view.x, r = x1 * view.s + view.x; let { x, y } = view; if (a < lo || b > hi) y += lo + (hi - lo) * .38 - (a + b) / 2; if (l < 6 || r > E.w - 6) x += PW * view.s <= E.w ? (E.w - PW * view.s) / 2 - view.x : E.w * .2 - l; return x === view.x && y === view.y ? null : { x, y }; }
+function startHand() {
+  hand = makeHand({ el, svgI, prefs, savePrefs, toast, PW, PH, openPop, closePop, H, li, need, page: () => page, pens: () => penSeen, recording: () => voice.on, kick: () => cloud && cloud.kick(), fail: () => toast('บันทึกลงเครื่องไม่สำเร็จ พื้นที่อาจเต็ม'),
+    pen() { const t = tool.b !== undefined && tool.b !== B.HL && tool.b !== B.SMEAR ? tool : T.fountain; return { b: t.b === B.METAL && t.c === HOLO ? B.HOLO : t.b, c: t.c, w: t.w }; },
+    bottom: () => Math.max(0, ...page.strokes.map(s => s.bb[3]), ...page.objs.map(o => o.y + o.size * 1.45 * wrapText(o).length), ...page.tapes.map(t => t.y + t.h / 2), ...page.pics.map(o => o.y + o.h / 2)),
+    see(x, a, b) { const v = seeAt(x, a, x + 4, b); if (v) { view = { ...view, ...v }; applyView(); } },
+    async calm() { for (let i = 0; i < 200 && (live || flip || rep || ply || queue.length || !$('shelf').hidden || !$('pages').hidden); i++) await nap(60); if (!page) throw Error('no page'); if (reading) setRead(false); if (sel) clearSel(); },
+    play(st, more) { return new Promise(then => { st.forEach(onTop); mark(); const total = st.reduce((n, s) => n + s.p[s.p.length - 1] + 15, 0); queue = st; qp = { t: 0, last: performance.now(), k0: () => calm ? 1e6 : Math.max(1.5, total / (more() ? 2500 : 7000)), then }; need(); }); },
+    async turn() { const id = book.pages[pi + 1], n = id && !isPlan(page) && await getPage(id); if (!n || n.strokes.length || n.objs.length || n.pics.length || n.tapes.length || n.bg || n.bgId || n.ghost) { const p = newPage(like(page)); await Store.put('pages', p); cache.set(p.id, p); book.pages.splice(pi + 1, 0, p.id); await keepBook(); E.more = 1; } const was = page; await go(1); for (let i = 0; i < 80 && (flip || page === was); i++) await nap(50); if (page === was) throw Error('no turn'); } });
+  return hand.boot();
 }
+async function textToHand(o) { const p = page, was = sel, st = await hand.convert(o); if (page !== p || sel !== was || !p.objs.includes(o) || live) return; if (!st.length) { toast('ข้อความนี้ไม่มีตัวที่เขียนได้'); return; } mark(); for (const s of st) if (o.z) s.z = o.z; page.objs = page.objs.filter(x => x !== o); page.strokes = [...page.strokes, ...st]; clearSel(); sync(); touch(); setSel(st); toast(hand.taught ? 'เป็นลายมือแล้ว กดเลิกทำเพื่อเอาตัวพิมพ์คืนได้' : 'ใช้ตัวเขียนสำเร็จรูปไปก่อน สอนลายมือได้จากเมนูบวก'); }
 
 /* ---------- นำเข้า / ส่งออก ---------- */
 const script = u => new Promise((r, j) => { const s = el('script'); s.src = u; s.onload = r; s.onerror = j; document.head.append(s); });
@@ -743,7 +757,7 @@ $('bAdd').onclick = () => openPop($('bAdd'), () => {
   li('วางรูปบนหน้านี้', '', () => { closePop(); askFile('pic', 'image/*', true); }); if (clip) li('วางที่คัดลอกไว้', '', () => { closePop(); paste(); });
   li('สติกเกอร์ของฉัน', '', () => { closePop(); side.stickers($('bAdd')); });
   li('นำเข้า PDF หรือรูปเป็นหน้าใหม่', '', () => { closePop(); askFile('page', 'image/*,application/pdf', true); });
-  li('พิมพ์แล้วให้ปากกาเขียน', '', () => { pop.replaceChildren(); H('ข้อความที่จะให้ปากกาเขียน'); const t = el('textarea'); t.id = 'say'; t.maxLength = 240; t.placeholder = 'พิมพ์ที่นี่'; t.onkeydown = e => e.stopPropagation(); const b = el('button', 'tb go', 'เขียนลงกระดาษ'); b.onclick = () => { const v = t.value.trim(); if (v) { closePop(); writeText(v); } }; pop.append(t, b); t.focus(); });
+  li('พิมพ์หรือพูดเป็นลายมือ', '', () => { closePop(); if (reading) setRead(false); hand.open(); }).id = 'addHand';
   H('แปะกระดาษโน้ต'); pop.append(noteRow(i => { closePop(); if (reading) setRead(false); addNote(i); }));
   H('กระดาษหน้านี้'); const g = el('div', 'g'), h = el('div', 'g'), m = el('div', 'tps'), pl = isPlan(page), chg = () => { setPaper(); refreshBg(); touch(); }; if (!pl) pop.append(g); pop.append(h); if (!pl && !page.bg && !page.bgId) { H('แม่แบบ'); pop.append(m); paperPick(g, h, page, chg, m); } else paperPick(g, h, page, chg);
 });
@@ -772,7 +786,7 @@ new MutationObserver(() => E && setScene()).observe(document.documentElement, { 
 /* ---------- คลังสมุด ---------- */
 const COV = ['#6f93e8', '#ef9aa9', '#7cc4a6', '#f0bf6a', '#a68be0', '#4a4d5c']; let libV = 'all';
 const ago = t => { const d = new Date(t), n = new Date(), day = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return day <= 0 ? 'วันนี้ ' + d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) : day === 1 ? 'เมื่อวาน' : d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); };
-async function showShelf() {
+async function showShelf() { if (hand) hand.close();
   if (flip || queue.length) return; stopPly(); if (rep) $('rpEnd').click(); closePop(); stopEdit(); clearSel(); await flush(); $('shelf').hidden = false; await drawLib();
 }
 let libRun = 0;
@@ -849,30 +863,30 @@ function startVault() {
     async keep(b, ps, x) { if (b.pages.some(Plan.virt)) { b.up = {}; for (const p of ps) b.up[p.id] = 1; } for (const p of ps) await Store.put('pages', named(p)); await Store.put('books', b); books.push(b); if (x.folder) sset('f_' + b.id, makeFolder(x.folder)); x.marks.forEach(id => setMark(id, true)); } });
 }
 let backing = false;
-async function backup(l) {
+async function backup(l, all) {
   if (backing) return; backing = true; stopEdit(); await flush(); const d = new Date(), z = n => String(n).padStart(2, '0'), day = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   try {
-    const { blob, miss } = await vault.save(l, (i, n) => toast(`กำลังเก็บหน้า ${i} จาก ${n}`)), one = l.length === 1; await saveFile(`${one ? l[0].title.replace(/[\\/:*?"<>|]/g, ' ') : 'สำรองสมุด'} ${day}.zip`, blob);
+    const { blob, miss } = await vault.save(l, (i, n) => toast(`กำลังเก็บหน้า ${i} จาก ${n}`), all && hand.dump()), one = l.length === 1; await saveFile(`${one ? l[0].title.replace(/[\\/:*?"<>|]/g, ' ') : 'สำรองสมุด'} ${day}.zip`, blob);
     if (!one || mine().length === 1) { if (!miss) prefs.backAt = Date.now(); savePrefs(); } toast(miss ? `บันทึกแล้ว แต่มี ${miss} รายการที่ยังโหลดมาไม่ครบ ลองใหม่เมื่อมีเน็ต` : 'บันทึกไฟล์แล้ว เก็บไว้นอกเครื่องนี้จะปลอดภัยที่สุด'); if (!$('shelf').hidden) safeBar();
   } catch (e) { console.warn('backup', e); toast(e && e.code === 'declined' ? 'ยังไม่ได้บันทึกไฟล์' : e && e.code === 'host_unavailable' ? 'แอพนี้บันทึกไฟล์ไม่ได้ เปิดลิงก์ในเบราว์เซอร์แทน' : e && (e.name === 'big' || e.code === 'too_large') ? 'ไฟล์ใหญ่เกินไป ลองบันทึกทีละเล่มจากเมนูของสมุด' : 'สำรองไม่สำเร็จ ลองใหม่อีกครั้ง'); } finally { backing = false; }
 }
 $('bHelp').onclick = () => Help.open();
-function backPop() { openPop($('bBack'), () => { H('สำรองและกู้คืน'); const n = mine().length; pop.append(el('p', '', (prefs.backAt ? 'สำรองล่าสุด ' + ago(prefs.backAt) + ' ' : '') + 'ไฟล์เดียวเก็บครบทั้งลายมือ รูป เสียง และโฟลเดอร์'));
-  if (!framed || downloads) { if (n) { const b = el('button', 'tb go', `สำรอง ${n} เล่ม`); b.id = 'bkGo'; b.onclick = () => { closePop(); backup(mine()); }; pop.append(b); } else pop.append(el('p', '', 'ยังไม่มีสมุดของคุณให้สำรอง')); }
+function backPop() { openPop($('bBack'), () => { H('สำรองและกู้คืน'); const n = mine().length; pop.append(el('p', '', (prefs.backAt ? 'สำรองล่าสุด ' + ago(prefs.backAt) + ' ' : '') + 'ไฟล์เดียวเก็บครบทั้งลายมือ รูป เสียง โฟลเดอร์ และลายมือที่สอนไว้'));
+  if (!framed || downloads) { if (n) { const b = el('button', 'tb go', `สำรอง ${n} เล่ม`); b.id = 'bkGo'; b.onclick = () => { closePop(); backup(mine(), true); }; pop.append(b); } else pop.append(el('p', '', 'ยังไม่มีสมุดของคุณให้สำรอง')); }
   if (side.auto.can) { const A = side.auto; H('สำรองเองอัตโนมัติ'); if (!A.on) { pop.append(el('p', '', 'เลือกโฟลเดอร์ครั้งเดียว สมุดที่เปลี่ยนจะถูกเก็บลงไปเอง ถ้าเลือกโฟลเดอร์ของ Google Drive, OneDrive หรือ Dropbox ก็จะมีสำเนาอยู่นอกเครื่องด้วย')); li('เลือกโฟลเดอร์', '', () => { closePop(); A.choose().then(v => v && drawLib()); }).id = 'autoGo'; } else { pop.append(el('p', '', !A.ok ? 'ต้องอนุญาตโฟลเดอร์อีกครั้งก่อน' : A.S.last ? 'เก็บลงโฟลเดอร์ล่าสุด ' + ago(A.S.last) : 'เปิดอยู่')); if (!A.ok) li('อนุญาตโฟลเดอร์', '', () => { closePop(); A.allow(); }); li('เปลี่ยนโฟลเดอร์', '', () => { closePop(); A.choose(); }); li('ปิด', '', () => { closePop(); A.stop(); toast('ปิดแล้ว ไฟล์ที่เก็บไว้ยังอยู่ในโฟลเดอร์'); }); } H('จากไฟล์'); }
   li('กู้คืนจากไฟล์', '', () => { closePop(); askFile('vault', '.zip,application/zip', false); }); }, true); }
 // ไม่มีซิงก์ สมุดมีอยู่ที่เดียว จึงเตือนให้สำรองเมื่อมีงานใหม่เกินสัปดาห์
-function safeBar() { const A = side && side.auto; if (A && A.on && !A.ok && A.dir && libV !== 'trash') { const b = el('button', 'tb go', 'อนุญาต'); b.onclick = () => A.allow(); $('safe').replaceChildren(el('p', '', 'สำรองอัตโนมัติหยุดอยู่ เบราว์เซอร์ต้องการให้อนุญาตโฟลเดอร์สำรองอีกครั้ง'), b); $('safe').hidden = false; return; } if (A && A.on && A.ok) { $('safe').hidden = true; return; } const d = $('safe'), l = mine(), old = Date.now() - (prefs.backAt || 0) > 7 * DAYMS && l.some(b => b.at > (prefs.backAt || 0)); d.hidden = !(alone() && l.length && old && libV !== 'trash' && (!framed || downloads)) || prefs.noSafe > Date.now(); if (d.hidden) return; const b = el('button', 'tb go', 'สำรองตอนนี้'), x = el('button', 'tb', 'ไว้ทีหลัง'), link = cloud.S.state === 'off'; b.onclick = () => backup(mine()); if (link) { b.className = 'tb'; b.textContent = 'สำรองเป็นไฟล์'; } x.onclick = () => { prefs.noSafe = Date.now() + 3 * DAYMS; savePrefs(); safeBar(); }; d.replaceChildren(el('p', '', link ? 'สมุดอยู่ในเครื่องนี้ที่เดียว เปิดซิงก์กับ Google Drive หรือสำรองเป็นไฟล์ไว้ ถ้าเครื่องหายจะได้เอากลับมาได้' : 'สมุดอยู่ในเครื่องนี้ที่เดียว สำรองเป็นไฟล์ไว้ ถ้าเครื่องหายหรือล้างเบราว์เซอร์จะได้เอากลับมาได้'), x, b); if (link) { const g = el('button', 'tb go', 'เปิดซิงก์'); g.onclick = () => syncPop(g); d.append(g); } }
+function safeBar() { const A = side && side.auto; if (A && A.on && !A.ok && A.dir && libV !== 'trash') { const b = el('button', 'tb go', 'อนุญาต'); b.onclick = () => A.allow(); $('safe').replaceChildren(el('p', '', 'สำรองอัตโนมัติหยุดอยู่ เบราว์เซอร์ต้องการให้อนุญาตโฟลเดอร์สำรองอีกครั้ง'), b); $('safe').hidden = false; return; } if (A && A.on && A.ok) { $('safe').hidden = true; return; } const d = $('safe'), l = mine(), old = Date.now() - (prefs.backAt || 0) > 7 * DAYMS && l.some(b => b.at > (prefs.backAt || 0)); d.hidden = !(alone() && l.length && old && libV !== 'trash' && (!framed || downloads)) || prefs.noSafe > Date.now(); if (d.hidden) return; const b = el('button', 'tb go', 'สำรองตอนนี้'), x = el('button', 'tb', 'ไว้ทีหลัง'), link = cloud.S.state === 'off'; b.onclick = () => backup(mine(), true); if (link) { b.className = 'tb'; b.textContent = 'สำรองเป็นไฟล์'; } x.onclick = () => { prefs.noSafe = Date.now() + 3 * DAYMS; savePrefs(); safeBar(); }; d.replaceChildren(el('p', '', link ? 'สมุดอยู่ในเครื่องนี้ที่เดียว เปิดซิงก์กับ Google Drive หรือสำรองเป็นไฟล์ไว้ ถ้าเครื่องหายจะได้เอากลับมาได้' : 'สมุดอยู่ในเครื่องนี้ที่เดียว สำรองเป็นไฟล์ไว้ ถ้าเครื่องหายหรือล้างเบราว์เซอร์จะได้เอากลับมาได้'), x, b); if (link) { const g = el('button', 'tb go', 'เปิดซิงก์'); g.onclick = () => syncPop(g); d.append(g); } }
 let rs = null; const closeRs = () => { rs = null; $('rst').hidden = true; }; $('rsX').onclick = closeRs; $('rst').onclick = e => { if (e.target === $('rst') && !(rs && rs.busy)) closeRs(); };
 async function openVault(f) {
   toast('กำลังเปิดไฟล์'); let F; try { F = await vault.open(f); } catch (e) { console.warn('vault', e); toast({ newer: 'ไฟล์นี้มาจากแอพรุ่นใหม่กว่า อัปเดตแอพก่อนแล้วลองอีกครั้ง', broken: 'ไฟล์นี้เสีย เปิดไม่ได้ ลองใช้ไฟล์สำรองอื่น' }[e && e.name] || 'ไฟล์นี้ไม่ใช่ไฟล์สำรองของแอพนี้'); return; }
   rs = { F, on: new Set() }; const l = F.M.books, have = new Set(books.map(b => b.id)), at = +F.M.at; $('rsD').textContent = `${isFinite(at) ? 'สำรองเมื่อ ' + ago(at) + ' ' : ''}สมุดที่กู้คืนจะเพิ่มเป็นเล่มใหม่ ไม่เขียนทับของเดิม`; if (!l.length) { toast('ไฟล์นี้ไม่มีสมุดอยู่ข้างใน'); return; }
-  const go = $('rsGo'), lab = () => { go.textContent = rs.on.size ? `กู้คืน ${rs.on.size} เล่ม` : 'เลือกสมุดก่อน'; go.disabled = !rs.on.size; };
-  $('rsL').replaceChildren(...l.map((b, i) => { const w = el('label', 'rsb'), c = el('input'), t = el('span'); c.type = 'checkbox'; c.checked = !have.has(b.id); if (c.checked) rs.on.add(i); c.onchange = () => { c.checked ? rs.on.add(i) : rs.on.delete(i); lab(); }; t.append(el('b', '', String(b.title || 'ไม่มีชื่อ')), el('small', '', `${b.pages.length} หน้า${have.has(b.id) ? ' · มีอยู่ในเครื่องนี้แล้ว' : ''}`)); w.append(c, t); return w; })); lab(); $('rsX').hidden = false; $('rst').hidden = false;
+  const go = $('rsGo'), hn = hand.count(F.M.hand), lab = () => { go.textContent = rs.on.size ? `กู้คืน ${rs.on.size} เล่ม` : rs.hand ? 'กู้คืนลายมือ' : 'เลือกสมุดก่อน'; go.disabled = !rs.on.size && !rs.hand; };
+  $('rsL').replaceChildren(...l.map((b, i) => { const w = el('label', 'rsb'), c = el('input'), t = el('span'); c.type = 'checkbox'; c.checked = !have.has(b.id); if (c.checked) rs.on.add(i); c.onchange = () => { c.checked ? rs.on.add(i) : rs.on.delete(i); lab(); }; t.append(el('b', '', String(b.title || 'ไม่มีชื่อ')), el('small', '', `${b.pages.length} หน้า${have.has(b.id) ? ' · มีอยู่ในเครื่องนี้แล้ว' : ''}`)); w.append(c, t); return w; })); if (hn) { const w = el('label', 'rsb'), c = el('input'), t = el('span'); c.type = 'checkbox'; c.id = 'rsH'; rs.hand = c.checked = true; c.onchange = () => { rs.hand = c.checked; lab(); }; t.append(el('b', '', 'ลายมือที่สอนไว้'), el('small', '', `${hn} ตัว เติมเฉพาะตัวที่ยังไม่มีในเครื่องนี้`)); w.append(c, t); $('rsL').append(w); } lab(); $('rsX').hidden = false; $('rst').hidden = false;
   go.onclick = async () => {
     if (!rs || rs.busy) return; const me = rs, L = [...me.on].sort((a, b) => a - b).map(i => l[i]); me.busy = true; go.disabled = true; $('rsX').hidden = true; let ok = 0; const bad = [];
     for (const [i, b] of L.entries()) { go.textContent = `กำลังกู้คืน ${i + 1} จาก ${L.length}`; try { await vault.restore(me.F, b, String(b.title || '') + (have.has(b.id) ? ' (กู้คืน)' : '')); ok++; } catch (e) { console.warn('restore', e); bad.push(String(b.title || 'ไม่มีชื่อ').slice(0, 30)); } }
-    closeRs(); recChanged(); await showShelf(); if (libV === 'trash') { libV = 'all'; drawLib(); } toast(bad.length ? `กู้คืนได้ ${ok} เล่ม ที่ไฟล์เสียคือ ${bad.join(', ')}` : `กู้คืนแล้ว ${ok} เล่ม`); if (cloud) cloud.kick(0);
+    const got = me.hand ? await hand.refill(me.F.M.hand) : 0; closeRs(); recChanged(); await showShelf(); if (libV === 'trash') { libV = 'all'; drawLib(); } toast(bad.length ? `กู้คืนได้ ${ok} เล่ม ที่ไฟล์เสียคือ ${bad.join(', ')}` : [ok && `กู้คืนแล้ว ${ok} เล่ม`, me.hand && (got ? `เติมลายมือ ${got} ตัว` : 'ลายมือมีครบอยู่แล้ว')].filter(Boolean).join(' ')); if (cloud) cloud.kick(0);
   };
 }
 
@@ -933,7 +947,7 @@ $('bPages').onclick = () => showPages(); $('pq').oninput = () => { clearTimeout(
 
 /* ---------- ทบทวนจากเทป ---------- */
 let rv = null; const nap = ms => new Promise(r => setTimeout(r, ms));
-async function openReview(all) {
+async function openReview(all) { hand.close();
   if (rep || flip || !book) return; stopPly(); stopEdit(); clearSel(); const l = await study.deck(book); if (!l.length) { toast('ปิดคำตอบด้วยเทปก่อน แล้วกลับมาทบทวนที่นี่'); return; }
   const q = all === true ? l : study.due(l); rv = { b: book, q, n: q.length, ok: new Set(), bad: new Set(), shots: new Map(), all: l }; $('rev').hidden = false; $('rvX').focus(); rvNext();
 }
@@ -972,7 +986,7 @@ function startVoice() {
   });
 }
 function recChanged() { $('bRec').classList.toggle('has', !!book && voice.of(book.id).length > 0); }
-async function startRec() {
+async function startRec() { hand.quiet();
   stopPly(); if (rep) $('rpEnd').click(); if (reading) setRead(false); try { sessionStorage.muekMic = Date.now(); } catch (e) {} const clear = () => { try { delete sessionStorage.muekMic; } catch (e) {} };
   try { await voice.start(book.id, page.id); clear(); if (book.sample) await keepBook(); toast('กำลังอัด เขียนไปได้เลย เสียงจะผูกกับทุกเส้น'); }
   catch (e) { console.warn('mic', e && e.name); setTimeout(() => { clear(); recPop($('bAdd'), e && e.name === 'NotFoundError' ? 'ไม่พบไมค์ในเครื่องนี้' : e && e.name === 'NotSupported' ? 'เบราว์เซอร์นี้อัดเสียงไม่ได้ ลองใช้ Chrome, Edge หรือ Safari รุ่นล่าสุด' : 'ยังใช้ไมค์ไม่ได้ ดูว่าอนุญาตไมค์ให้หน้านี้แล้ว' + (window.claude ? ' ถ้าอยู่ในแอพ Claude บน iPad หรือมือถือ ให้เปิดลิงก์ใน Safari หรือ Chrome แทน' : '')); }, 1800); }
@@ -991,7 +1005,7 @@ function recMenu(m) {
 async function stopRec() { const m = await voice.stop(); toast(m ? `บันทึกเสียง ${clock(m.len)} แล้ว แตะปุ่มไมค์เพื่อฟัง` : 'สั้นเกินไป ไม่ได้บันทึก'); }
 $('bRec').onclick = () => recPop($('bRec')); $('recP').onclick = () => voice.pause(); $('recS').onclick = stopRec;
 
-function startPly(m, t) {
+function startPly(m, t) { hand.close();
   if (voice.on || flip || !m) return; if (rep) $('rpEnd').click(); stopEdit(); clearSel(); closePop(); const idx = new Map(); for (const [p, k, a] of m.marks || []) { if (!idx.has(p)) idx.set(p, new Map()); if (!idx.get(p).has(k)) idx.get(p).set(k, a); }
   ply = { rec: m, idx, k: -1, pid: null }; voice.load(m); $('play').hidden = false; $('dock').classList.add('away'); stage.classList.add('read'); stage.style.cursor = 'pointer'; $('plX').textContent = '1 เท่า'; $('plR').max = m.len; sync(); voice.seek(t, true);
 }
@@ -1039,7 +1053,7 @@ async function linkDrive(hint) { if (voice.on) return toast('หยุดอั�
 function startCloud() {
   cloud = makeSync({
     getBlob, said: m => toast({ ok: 'เชื่อม Google Drive แล้ว กำลังซิงก์สมุด', denied: 'ยังไม่ได้เชื่อม Google Drive เชื่อมภายหลังได้จากเมนูซิงก์', fail: 'เชื่อม Google Drive ไม่สำเร็จ ลองอีกครั้ง' }[m] || ''),
-    prefs, savePrefs, voice, study, pics, usedPics, recChanged, books: () => books, hold: grab, flush: () => live ? 0 : flush(), make: (b, c, w, p, s) => mkStroke(b, c, w, p, s),
+    prefs, savePrefs, voice, study, hand: () => hand && hand.sync, pics, usedPics, recChanged, books: () => books, hold: grab, flush: () => live ? 0 : flush(), make: (b, c, w, p, s) => mkStroke(b, c, w, p, s),
     status: drawCloud, isOpen: p => p === page, isOpenId: id => +(!!page && page.id === id), isOpenBook: b => +(b === book),
     async idle(all) { for (let i = 0; (live && (all || i < 50)) || flip || (all && (rep || queue.length || editing || pan || P.size || sel)); i++) { if (sel && !live && i > 25) clearSel(); await nap(160); } },
     putPage: p => Store.put('pages', slim(p)), putBook: b => Store.put('books', b, true),
@@ -1059,6 +1073,7 @@ function startCloud() {
 
 /* ---------- คีย์ลัด ---------- */
 addEventListener('keydown', e => {
+  if ($('hw')) { if (e.key === 'Escape') $('hwX').click(); return; }
   if (!$('rev').hidden) { const k = e.key; if (k === 'Escape') $('rvX').click(); else if (rv && rv.open && (k === '1' || k === 'ArrowLeft')) rvAns(false); else if (rv && rv.open && (k === '2' || k === 'ArrowRight')) rvAns(true); else if (k === ' ' && rv && rv.x && !rv.open) { e.preventDefault(); rvOpen(); } return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && book && $('sheet').hidden) { e.preventDefault(); if (!$('shelf').hidden) $('q').focus(); else showPages(true); return; }
   if (e.target.matches && e.target.matches('input:not([type=range]),textarea,[contenteditable]')) return; if (!$('rst').hidden) { if (e.key === 'Escape' && !(rs && rs.busy)) closeRs(); return; } if (!$('sheet').hidden || !$('shelf').hidden || !$('pages').hidden) { if (e.key === 'Escape') { closePop(); if (!$('sheet').hidden) $('sheet').hidden = true; else if (!$('pages').hidden) $('pages').hidden = true; } return; } const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
@@ -1068,7 +1083,7 @@ addEventListener('keydown', e => {
   else if (c && (k === '=' || k === '+' || k === '-' || k === '0')) { e.preventDefault(); k === '0' ? fit() : zoomAt(E.w / 2, E.h / 2, k === '-' ? 1 / 1.25 : 1.25); } else if (c) return;
   else if (k === ' ' && e.target === document.body) { e.preventDefault(); space = true; stage.style.cursor = 'grab'; }
   else if (/^[0-9]$/.test(k)) { const l = Object.keys(T); setTool(l[(+k + 9) % 10]); } else if (e.target.type !== 'range' && k === 'arrowright') go(1); else if (e.target.type !== 'range' && k === 'arrowleft') go(-1);
-  else if (k === 'escape') { closePop(); clearSel(); $('pages').hidden = true; need(); } else if ((k === 'delete' || k === 'backspace') && sel) { killSel(); } else if ((k === 'delete' || k === 'backspace') && selText && tool.id === 'text') { mark(); page.objs = page.objs.filter(o => o !== selText); selText = null; drawTapes(); touch(); } else if ((k === '[' || k === ']') && tool.r) { setWidth(tool.w * (k === ']' ? 1.12 : 1 / 1.12)); need(); }
+  else if (k === 'escape') { if (hand.on && pop.hidden && !sel) hand.close(); closePop(); clearSel(); $('pages').hidden = true; need(); } else if ((k === 'delete' || k === 'backspace') && sel) { killSel(); } else if ((k === 'delete' || k === 'backspace') && selText && tool.id === 'text') { mark(); page.objs = page.objs.filter(o => o !== selText); selText = null; drawTapes(); touch(); } else if ((k === '[' || k === ']') && tool.r) { setWidth(tool.w * (k === ']' ? 1.12 : 1 / 1.12)); need(); }
 });
 addEventListener('keyup', e => { if (e.key === ' ') { space = false; if (!pan) stage.style.cursor = ''; } });
 
@@ -1159,7 +1174,7 @@ async function boot() {
   pics = makePics({ PW, PH, uid, getBlob, page: () => page, tpl: p => tplOf(p) ? g => paintTpl(g, p) : null, ready(p) { if (p === page) refreshBg(); redrawLib(); } }); page = newPage(); E.paper = { ...PAPERS.white, kind: 3 }; setScene(); layout(); drawTray(); hist(); $('hud').hidden = !prefs.hud; startVoice(); startStudy(); await Promise.all([Store.open(), pics.boot()]); books = await Store.all('books');
   // แม่แบบวาดตัวหนังสือลงภาพ ฟอนต์มาถึงทีหลังจึงต้องวาดใหม่ และข้ามวันแล้ววงวันนี้ต้องย้าย
   if (document.fonts) Promise.all([400, 500, 600].map(w => document.fonts.load(`${w} 20px Anuphan`, 'กข12'))).then(() => { if (tplOf(page)) refreshBg(true); redrawLib(); }).catch(() => {}); document.addEventListener('visibilitychange', () => { if (!document.hidden && !flip && !live && tplOf(page)) refreshBg(); });
-  startVault(); await voice.boot(); await study.boot(); if (reader) await reader.boot(); await startSide();
+  startVault(); await voice.boot(); await study.boot(); await startHand(); if (reader) await reader.boot(); await startSide();
   // เครื่องใหม่: ดูก่อนว่าบัญชีนี้มีสมุดอยู่แล้วไหม ค่อยตัดสินใจว่าต้องใส่สมุดตัวอย่างหรือเปล่า
   const fresh = prefs.seeded !== 2; if (fresh && !books.length && window.claude && !prefs.nosync) await firstLook();
   if (fresh) {
@@ -1172,7 +1187,7 @@ async function boot() {
   new ResizeObserver(layout).observe(stage); recChanged(); if (!cloud) startCloud(); if (askedMic()) toast('อนุญาตไมค์แล้ว กดปุ่มไมค์เพื่อเริ่มอัด');
   if (!framed && navigator.storage && navigator.storage.persist && mine().length) navigator.storage.persist().catch(() => {});   // ขอไม่ให้เบราว์เซอร์ล้างสมุดเองเมื่อพื้นที่น้อย
   $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); Help.note('c', 'webgl context lost'); flush().then(() => location.reload()); });
-  window.muek = { take, importFiles, syncPop: () => syncPop($('bMore')), get side() { return side; }, get reader() { return reader; }, get beam() { return beam; }, Store, neaten, usePen, get job() { return job; }, get pics() { return pics; }, get sel() { return sel; }, get clip() { return clip; }, addPics, addNote, paste, setTool, setSel, get study() { return study; }, get glow() { return glow; }, backup, openVault, get vault() { return vault; }, setMark, sset, sget, folders, shotPage, showPages, openReview, exportPDF, get voice() { return voice; }, get ply() { return ply; }, startPly, tapAt, get cloud() { return cloud; }, get books() { return books; }, get book() { return book; }, openBook, go, follow, linkAt, jump, tplOf, newBook, get trail() { return trail; }, get E() { return E; }, get page() { return page; }, M, draw, sync, need, B, fit, get view() { return view; }, set view(v) { view = v; applyView(); } };
+  window.muek = { take, importFiles, syncPop: () => syncPop($('bMore')), get side() { return side; }, get reader() { return reader; }, get hand() { return hand; }, get queue() { return queue; }, get beam() { return beam; }, Store, neaten, usePen, get job() { return job; }, get pics() { return pics; }, get sel() { return sel; }, get clip() { return clip; }, addPics, addNote, paste, setTool, setSel, get study() { return study; }, get glow() { return glow; }, backup, openVault, get vault() { return vault; }, setMark, sset, sget, folders, shotPage, showPages, openReview, exportPDF, get voice() { return voice; }, get ply() { return ply; }, startPly, tapAt, get cloud() { return cloud; }, get books() { return books; }, get book() { return book; }, openBook, go, follow, linkAt, jump, tplOf, newBook, get trail() { return trail; }, get E() { return E; }, get page() { return page; }, M, draw, sync, need, B, fit, get view() { return view; }, set view(v) { view = v; applyView(); } };
 }
 boot().catch(e => { console.error(e); if (!document.querySelector('#splash button:not(#spH)') && !muekAgain()) muekStop('เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง'); });
 }

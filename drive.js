@@ -6,7 +6,7 @@
    - ประหยัดโควตา: ไฟล์ head เปลี่ยนทุกครั้งที่มีคนเขียน เครื่องอื่นถามแค่ไฟล์นี้ (5 หน่วย) แล้วค่อยขอรายการที่เปลี่ยน (100 หน่วย) */
 window.muekDrive = window.MUEK_SYNC && (cfg => {
   const API = cfg.api || 'https://www.googleapis.com', AUTH = cfg.auth || 'https://accounts.google.com/o/oauth2/v2/auth', SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-  const KEY = 'muek-drive', HOME = new URL('./', location.href).href, WATCH = new Set(['books', 'recs', 'text', 'cards']), J = JSON.stringify, wait = ms => new Promise(r => setTimeout(r, ms));
+  const KEY = 'muek-drive', HOME = new URL('./', location.href).href, WATCH = new Set(['books', 'recs', 'text', 'cards', 'hand']), J = JSON.stringify, wait = ms => new Promise(r => setTimeout(r, ms));
   const err = (code, message) => ({ code, message }), kind = n => n.slice(0, n.indexOf('/')), read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), rnd = n => b64(crypto.getRandomValues(new Uint8Array(n)));
   let me = read(KEY), dead = false, msg = '';

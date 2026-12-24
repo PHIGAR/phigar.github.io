@@ -1,6 +1,6 @@
 'use strict';
 // ใช้งานได้โดยไม่มีเน็ต: เก็บตัวแอพทั้งชุดตอนติดตั้ง ฟอนต์กับตัวอ่าน PDF เก็บเพิ่มเมื่อโหลดได้
-const V = '84efb88d28', APP = 'muek-app-' + V, LIB = 'muek-lib-1', FILES = ["./", "style.css", "install.js", "help.js", "drive.js", "ink.js", "sync.js", "voice.js", "study.js", "pics.js", "vault.js", "tidy.js", "side.js", "plan.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "privacy.html", "licenses.txt"], FONT = 'https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600&family=Mali:wght@400;500&family=Itim&display=swap', PDF = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const V = '6975ee08ec', APP = 'muek-app-' + V, LIB = 'muek-lib-1', FILES = ["./", "style.css", "install.js", "help.js", "drive.js", "ink.js", "sync.js", "voice.js", "study.js", "pics.js", "vault.js", "tidy.js", "side.js", "plan.js", "hand.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "privacy.html", "licenses.txt"], FONT = 'https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600&family=Mali:wght@400;500&family=Itim&display=swap', PDF = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 const OUT = ['https://fonts.googleapis.com/', 'https://fonts.gstatic.com/', PDF];
 async function warm() {
   const c = await caches.open(LIB), get = async u => { const h = await c.match(u); if (h) return h; const r = await fetch(u, { mode: 'cors', credentials: 'omit' }); if (r.ok) await c.put(u, r.clone()); return r; };
