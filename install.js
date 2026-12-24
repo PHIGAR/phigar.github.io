@@ -16,8 +16,10 @@ addEventListener('beforeinstallprompt', e => {
   const $ = id => document.getElementById(id), on = id => { const e = $(id); return e && !e.hidden; }, tap = id => () => $(id).click(), esc = () => dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   const top = () => on('rst') ? on('rsX') ? tap('rsX') : () => {} : on('pop') ? esc : on('sheet') ? tap('nbX') : on('rev') ? tap('rvX') : on('pages') ? tap('pgClose') : on('replay') ? tap('rpEnd') : on('play') ? tap('plE') : on('shelf') ? document.querySelector('#side [data-v=all].on') ? null : () => document.querySelector('#side [data-v=all]').click() : window.muek && muek.sel ? esc : window.muek && muek.side && muek.side.ref ? () => muek.side.close() : $('bRead').classList.contains('on') ? tap('bRead') : tap('bShelf');
   let guard = false, quiet = false, t;
-  const fit = () => { if ($('splash')) return; const w = !!top(); if (w && !guard) { history.pushState({ muek: 1 }, ''); guard = true; } else if (!w && guard) { guard = false; quiet = true; history.back(); } }, soon = () => { clearTimeout(t); t = setTimeout(fit, 350); };
+  const fit = () => { if ($('splash') || window.muekLeave > Date.now() - 20000) return;   // กำลังไปหน้า Google: ย้อนกลับตอนนี้จะยกเลิกการเปิดหน้านั้น
+    const w = !!top(); if (w && !guard) { history.pushState({ muek: 1 }, ''); guard = true; } else if (!w && guard) { guard = false; quiet = true; history.back(); } }, soon = () => { clearTimeout(t); t = setTimeout(fit, 350); };
   history.replaceState(null, ''); addEventListener('pointerup', soon, true); addEventListener('keyup', soon, true);
+  addEventListener('pageshow', e => { if (e.persisted) { window.muekLeave = 0; soon(); } });
   addEventListener('popstate', e => { if (quiet) { quiet = false; return; } guard = !!(e.state && e.state.muek); if (guard) return; const f = top(); if (f) { f(); soon(); } });
 })();
 

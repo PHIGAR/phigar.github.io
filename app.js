@@ -974,7 +974,7 @@ $('bSync').onclick = () => syncPop($('bSync')); $('bCloud').onclick = () => sync
 let libT; const redrawLib = () => { clearTimeout(libT); libT = setTimeout(() => { if (!$('shelf').hidden && pop.hidden) drawLib(); if (!$('pages').hidden && pop.hidden) showPages(); }, 250); };
 // รูปที่ซิงก์ไว้: รุ่นที่ขายเอาจาก Google Drive ของผู้ใช้ รุ่นบน claude.ai เอาจากที่เก็บของหน้านั้น
 async function getBlob(id) { if (DRV) return DRV.blob(id); const r = await fetch('/_blob/' + id); if (!r.ok) throw Error('blob ' + r.status); return r.blob(); }
-async function linkDrive(hint) { if (voice.on) return toast('หยุดอัดเสียงก่อน แล้วค่อยเชื่อม Google Drive'); if (navigator.onLine === false) return toast('ต้องต่อเน็ตก่อนจึงจะเชื่อม Google Drive ได้'); await flush(); await DRV.connect(hint); }
+async function linkDrive(hint) { if (voice.on) return toast('หยุดอัดเสียงก่อน แล้วค่อยเชื่อม Google Drive'); if (navigator.onLine === false) return toast('ต้องต่อเน็ตก่อนจึงจะเชื่อม Google Drive ได้'); window.muekLeave = Date.now(); await flush(); window.muekLeave = Date.now(); await DRV.connect(hint); }
 function startCloud() {
   cloud = makeSync({
     getBlob, said: m => toast({ ok: 'เชื่อม Google Drive แล้ว กำลังซิงก์สมุด', denied: 'ยังไม่ได้เชื่อม Google Drive เชื่อมภายหลังได้จากเมนูซิงก์', fail: 'เชื่อม Google Drive ไม่สำเร็จ ลองอีกครั้ง' }[m] || ''),
