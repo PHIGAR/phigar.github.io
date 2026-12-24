@@ -57,6 +57,7 @@ window.muekDrive = window.MUEK_SYNC && (cfg => {
   const kill = id => call('/drive/v3/files/' + id, { method: 'DELETE' }).catch(() => {});
   // สองเครื่องสร้างชื่อเดียวกันพร้อมกันได้ ทุกเครื่องเลือกรหัสที่น้อยกว่าเหมือนกัน เครื่องที่แพ้ลบของตัวเอง แล้วตัวซิงก์จะส่งส่วนที่ขาดให้เอง
   function note(f, hit) {
+    if (!f.name.includes('/')) return;   // โฟลเดอร์ของพื้นที่แอพเอง Google ส่งมาในรายการด้วย
     const n = f.name, e = F.get(n); if (e && e.id !== f.id && !e.w) { if (f.id > e.id) return; if (e.m) kill(e.id); I.delete(e.id); F.delete(n); }
     const x = F.get(n); if (x && x.id === f.id) { delete x.w; if (x.h !== f.md5Checksum) { x.h = f.md5Checksum; save(n, x); hit.add(kind(n)); } } else { if (x) I.delete(x.id); const y = { id: f.id, h: f.md5Checksum }; F.set(n, y); I.set(f.id, n); save(n, y); hit.add(kind(n)); }
   }
