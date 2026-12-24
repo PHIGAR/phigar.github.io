@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600&family=Mali:wght@400;500&family=Itim&display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><style>#bSync,#bCloud{display:none}</style><meta name="apple-mobile-web-app-title" content="สมุดหมึกจริง">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="สมุดหมึกจริง">
 </head>
 <body>
 <div id="splash"><svg viewBox="0 0 64 64"><rect x="13" y="8" width="38" height="48" rx="6"/><path d="M21 8v48M29 22h14M29 31h14M29 40h8"/></svg><p id="spT">กำลังเปิดสมุด</p></div>
@@ -110,6 +110,7 @@
 // ไฟล์ของแอพโหลดไม่ครบ (เน็ตหลุดกลางทาง): บอกและให้ลองใหม่ แทนที่จะค้างอยู่หน้าเปิด
 addEventListener('error', e => { const s = document.getElementById('splash'), t = e.target; if (!s || !t || t.tagName !== 'SCRIPT' || s.querySelector('button')) return; document.getElementById('spT').textContent = 'โหลดไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองใหม่ สมุดยังอยู่ในเครื่อง'; const b = document.createElement('button'); b.className = 'tb go'; b.textContent = 'ลองใหม่'; b.onclick = () => location.reload(); s.append(b); }, true);
 </script>
+<script>window.MUEK_SYNC={"id": "968744302199-dg3elbc9alht8k4hqb50lgshkpi253bv.apps.googleusercontent.com", "url": "https://muek-login.phipopkunsong.workers.dev/"}</script>
 <script src="drive.js"></script>
 <script src="ink.js"></script>
 <script src="sync.js"></script>
