@@ -1,0 +1,82 @@
+{
+ "id": "./",
+ "name": "Real Ink Notebook",
+ "short_name": "Real Ink",
+ "description": "A handwriting notebook where ink soaks in, dries and shines like the real thing",
+ "lang": "en",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#1a1a1c",
+ "theme_color": "#1a1a1c",
+ "categories": [
+  "productivity",
+  "education"
+ ],
+ "dir": "ltr",
+ "orientation": "any",
+ "launch_handler": {
+  "client_mode": "focus-existing"
+ },
+ "prefer_related_applications": false,
+ "share_target": {
+  "action": "./share",
+  "method": "POST",
+  "enctype": "multipart/form-data",
+  "params": {
+   "title": "title",
+   "files": [
+    {
+     "name": "files",
+     "accept": [
+      "application/pdf",
+      ".pdf",
+      "image/*",
+      "application/zip",
+      ".zip"
+     ]
+    }
+   ]
+  }
+ },
+ "file_handlers": [
+  {
+   "action": "./",
+   "accept": {
+    "application/pdf": [
+     ".pdf"
+    ]
+   }
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "New notebook",
+   "url": "./?new=1",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-maskable.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
