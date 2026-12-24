@@ -30,6 +30,7 @@
 <section id="ref" aria-label="จอเทียบ" hidden></section>
 
 <nav id="pager">
+  <button id="bJump" class="ib" title="กลับหน้าก่อนกดลิงก์" aria-label="กลับหน้าก่อนกดลิงก์" hidden><svg><use href="#i-ret"/></svg></button>
   <button id="bPrev" class="ib" aria-label="หน้าก่อน"><svg><use href="#i-prev"/></svg></button>
   <span id="pno">1 / 1</span>
   <button id="bNext" class="ib" aria-label="หน้าถัดไป"><svg><use href="#i-next"/></svg></button>
@@ -56,7 +57,7 @@
 
 <section id="rev" hidden><div class="rt"><b>ทบทวน</b><span id="rvN"></span><button id="rvX" class="tb">ปิด</button></div><div id="rvL"><i id="rvP"></i></div><div id="rvC"></div><div id="rvB"></div></section>
 
-<div id="sheet" hidden><form id="nb"><h2>สมุดใหม่</h2><div id="nbv"></div><label for="nbT">ชื่อสมุด</label><input id="nbT" maxlength="60" autocomplete="off"><h3>สีปก</h3><div id="nbC" class="g"></div><h3>กระดาษ</h3><div id="nbR" class="g"></div><div id="nbP" class="g"></div><div class="acts"><button type="button" id="nbX" class="tb">ยกเลิก</button><button class="tb go">สร้างสมุด</button></div></form></div>
+<div id="sheet" hidden><form id="nb"><h2>สมุดใหม่</h2><div id="nbK" class="g"></div><div id="nbv"></div><label for="nbT">ชื่อสมุด</label><input id="nbT" maxlength="60" autocomplete="off"><h3>สีปก</h3><div id="nbC" class="g"></div><h3 data-p="1">ปี</h3><div id="nbY" class="g" data-p="1"></div><h3 data-p="1">สัปดาห์</h3><div id="nbW" class="g" data-p="1"></div><h3>กระดาษ</h3><div id="nbR" class="g" data-p="0"></div><div id="nbP" class="g"></div><h3 data-p="0">แม่แบบ</h3><div id="nbM" class="tps" data-p="0"></div><div class="acts"><button type="button" id="nbX" class="tb">ยกเลิก</button><button class="tb go">สร้างสมุด</button></div></form></div>
 <div id="rst" class="dim" hidden><div class="box"><h2>กู้คืนสมุด</h2><p id="rsD"></p><div id="rsL"></div><div class="acts"><button id="rsX" class="tb">ยกเลิก</button><button id="rsGo" class="tb go">กู้คืน</button></div></div></div>
 <div id="wait" hidden></div>
 <div id="job" role="status" hidden><i></i><span id="jobT"></span><button id="jobX" class="tb">หยุด</button></div>
@@ -71,6 +72,7 @@
 <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
 <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z"/></symbol>
 <symbol id="i-read" viewBox="0 0 24 24"><path d="M12 6.500C10 5 7 4.500 3.500 5v13.500c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500V20"/></symbol>
+<symbol id="i-ret" viewBox="0 0 24 24"><path d="M20 12H5M11 5.500 4.500 12l6.500 6.500"/></symbol>
 <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></symbol>
 <symbol id="i-redo" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a5.500 5.500 0 0 0 0 11h5"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -120,6 +122,7 @@ addEventListener('error', e => { const s = document.getElementById('splash'), t 
 <script src="vault.js"></script>
 <script src="tidy.js"></script>
 <script src="side.js"></script>
+<script src="plan.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
 </body>

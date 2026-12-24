@@ -60,14 +60,15 @@ Example for two images: [[["การสังเคราะห์ด้วย�
   const strip = (s, loose) => { let t = '', at = []; const u = s.replace(/\u0e4d\u0e32/g, '\u0e33'); for (let i = 0; i < u.length; i++) { const c = u[i]; if (/[\s\u200b-\u200d.,;:!?"'()\-–—]/.test(c) || loose && /[\u0e47-\u0e4e]/.test(c)) continue; t += c.toLowerCase()[0]; at.push(i); } return [t, at, u.length]; };
   function find(line, q) { for (const loose of [false, true]) { const k = strip(q, loose)[0]; if (!k || loose && k.length < 3) continue; const [t, at, n] = strip(line, loose), i = t.indexOf(k); if (i >= 0) return [at[i] / n, (at[i + k.length - 1] + 1) / n, at[i]]; } return null; }
   async function search(q, bs) {
-    const out = []; if (!strip(q)[0]) return out;
+    const out = []; if (!strip(q)[0]) return out; const ink = app.ink ? await app.ink(q, bs.flatMap(b => b.pages)) : new Map(), over = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
     for (const b of bs) for (const [i, id] of b.pages.entries()) {
       const r = [], t = data.text.get(id); for (const [s, x0, y0, x1, y1] of t ? t.l : []) { const f = find(s, q); if (f) r.push({ s, at: f[2], bb: [x0 + (x1 - x0) * f[0], y0, x0 + (x1 - x0) * f[1], y1] }); }
-      for (const o of await app.typed(id)) { const f = find(o.txt, q); if (f) r.push({ s: o.txt.replace(/\n/g, ' '), at: f[2], bb: o.bb }); } if (r.length) out.push({ b, i, id, r });
+      for (const o of await app.typed(id)) { const f = find(o.txt, q); if (f) r.push({ s: o.txt.replace(/\n/g, ' '), at: f[2], bb: o.bb }); }
+      const v = r.length ? 1 : 0; for (const h of ink.get(id) || []) if (!r.some(x => over(x.bb, h.bb))) r.push({ ink: h.v, sure: h.sure, bb: h.bb }); if (r.length) out.push({ b, i, id, r, v: v || r[0].ink });
     }
     return out;
   }
-  const snip = h => { const { s, at } = h.r[0], a = Math.max(0, at - 14); return (a ? '…' : '') + s.slice(a, a + 44) + (s.length > a + 44 ? '…' : ''); };
+  const snip = h => { if (h.r[0].ink !== undefined) return h.r.some(x => x.sure) ? 'พบในลายมือ' : 'ลายมือคล้ายคำนี้'; const { s, at } = h.r[0], a = Math.max(0, at - 14); return (a ? '…' : '') + s.slice(a, a + 44) + (s.length > a + 44 ? '…' : ''); };
 
   /* ---------- ทบทวนจากเทป ---------- */
   const DAY = 864e5, GAP = [0, 1, 3, 7, 16, 35];
@@ -81,7 +82,8 @@ Example for two images: [[["การสังเคราะห์ด้วย�
     const W = 595.28, H = +(W * PH / PW).toFixed(2), parts = [], at = []; let n = 0; const add = s => { parts.push(s); n += typeof s === 'string' ? s.length : s.size; }, obj = (i, s, blob) => { at[i] = n; add(`${i} 0 obj\n${s}\n`); if (blob) { add('stream\n'); add(blob); add('\nendstream\n'); } add('endobj\n'); };
     add('%PDF-1.4\n%\x7f\x7f\x7f\x7f\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, `<</Type/Pages/Count ${jpgs.length}/Kids[${jpgs.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}]>>`);
     obj(3, `<</Title<FEFF${[...Array(title.length)].map((_, i) => title.charCodeAt(i).toString(16).padStart(4, '0')).join('')}>/Producer(Muek)>>`);
-    jpgs.forEach((j, i) => { const k = 4 + i * 3, c = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`; obj(k, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Contents ${k + 1} 0 R/Resources<</XObject<</I ${k + 2} 0 R>>>>>>`); obj(k + 1, `<</Length ${c.length}>>`, new Blob([c])); obj(k + 2, `<</Type/XObject/Subtype/Image/Width ${j.w}/Height ${j.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.b.size}>>`, j.b); });
+    const uri = s => (/^[\x20-\x7e]*$/.test(s) ? s : encodeURI(s)).replace(/[\\()]/g, '\\$&'), an = l => l && l.length ? `/Annots[${l.map(([x, y, w, h, to]) => `<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${[x * W / PW, H - (y + h) * W / PW, (x + w) * W / PW, H - y * W / PW].map(v => v.toFixed(1)).join(' ')}]${typeof to === 'number' ? `/Dest[${4 + to * 3} 0 R/Fit]` : `/A<</S/URI/URI(${uri(to)})>>`}>>`).join('')}]` : '';
+    jpgs.forEach((j, i) => { const k = 4 + i * 3, c = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`; obj(k, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]${an(j.links)}/Contents ${k + 1} 0 R/Resources<</XObject<</I ${k + 2} 0 R>>>>>>`); obj(k + 1, `<</Length ${c.length}>>`, new Blob([c])); obj(k + 2, `<</Type/XObject/Subtype/Image/Width ${j.w}/Height ${j.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.b.size}>>`, j.b); });
     const x = n; add(`xref\n0 ${at.length}\n0000000000 65535 f \n${at.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${at.length}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(parts, { type: 'application/pdf' });
   }
   return { data, boot, save, del, merge, doc, key, unread, read, type, search, snip, deck, due, answer, pdf, ready, get can() { return !!sample && !!imgs && !off; }, get off() { return off; } };

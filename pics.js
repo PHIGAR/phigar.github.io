@@ -55,9 +55,9 @@ function makePics(app) {
   const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = l => [...l].sort((a, b) => (a.z || 0) - (b.z || 0) || (a.id < b.id ? -1 : 1));
   function all(g, p, K, skip) { for (const o of order(p.pics || [])) if (!skip || !skip.has(o)) draw(g, o, K); }
   // พื้นหลังของหน้า: PDF ถ้ามี แล้ววางรูปทับ
-  function compose(p, skip) {
-    const l = (p.pics || []).filter(o => !skip || !skip.has(o)); if (!l.length) return p.bmp || null;
-    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); all(g, p, K, skip); return c;
+  function compose(p, skip, bare) {   // bare = ไม่เอาลายของแม่แบบ
+    const l = (p.pics || []).filter(o => !skip || !skip.has(o)), t = !bare && !p.bmp && app.tpl && app.tpl(p); if (!l.length && !t) return p.bmp || null;
+    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); if (t) t(g); all(g, p, K, skip); return c;
   }
   /* ---------- ชั้น ---------- */
   const solid = o => isNote(o) || o.st === 1 || o.st === 2 || o.st !== 3 && !clear.has(o.im);

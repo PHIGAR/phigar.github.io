@@ -22,6 +22,39 @@ const Tidy = (() => {
   // ส่วนของเส้นที่อยู่ในบริเวณนั้น 0 ถึง 1
   function within(r, p, bb, PS) { const b = r.bb; if (bb[0] > b[2] || bb[2] < b[0] || bb[1] > b[3] || bb[3] < b[1]) return 0; let k = 0, n = 0; for (let i = 0; i < p.length; i += PS) { n++; if (inside(r.h, p[i], p[i + 1])) k++; } return k / n; }
 
+  /* บรรทัดลายมือสำหรับให้เครื่องอ่าน คืน [{i: ลำดับของเส้น, m: ความเอียง}]
+     ไล่จากซ้ายไปขวา ตัวที่ระดับทับกับแถบของบรรทัดล่าสุดถือเป็นบรรทัดเดียวกัน จึงไม่ขึ้นกับลำดับที่เขียนและเขียนเอียงได้ */
+  function lines(L, deep = 0) {
+    const S = L.map((s, i) => ({ i, x0: s.bb[0], y0: s.bb[1], x1: s.bb[2], y1: s.bb[3], h: s.bb[3] - s.bb[1] })).sort((a, b) => a.x0 - b.x0), n = S.length; if (!n) return [];
+    // ขนาดตัวอักษรวัดจากกลุ่มเส้นที่แตะกัน เพราะตัวเดียวอาจเขียนหลายเส้น หรือถูกยางลบตัดเป็นท่อน
+    const up = S.map((_, i) => i), root = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, box = new Map();
+    for (let a = 0; a < n; a++) for (let k = a + 1; k < n && S[k].x0 <= S[a].x1; k++) if (S[k].y0 <= S[a].y1 && S[a].y0 <= S[k].y1) up[root(k)] = root(a);
+    S.forEach((s, i) => { const r = root(i), b = box.get(r); if (b) { b[0] = Math.min(b[0], s.y0); b[1] = Math.max(b[1], s.y1); } else box.set(r, [s.y0, s.y1]); });
+    const h0 = pct(S.map(s => s.h).filter(h => h > 5), .6) || 0, hc = pct([...box.values()].map(b => b[1] - b[0]).filter(h => h > 5), .6) || 0, H = Math.max(9, h0, Math.min(hc, h0 * 3)), fits = s => s.h < H * 3.4 && s.x1 - s.x0 < H * 14, body = s => s.h >= H * .45;
+    const G = [], small = [], big = [], put = (g, s) => { g.s.push(s); g.x1 = Math.max(g.x1, s.x1); g.t.push(s.y0); g.b.push(s.y1); if (g.t.length > 9) { g.t.shift(); g.b.shift(); } g.y0 = med(g.t); g.y1 = med(g.b); };
+    for (const s of S) {
+      if (!fits(s)) { big.push(s); continue; } if (!body(s)) { small.push(s); continue; } let r = null, d = .4;
+      for (const g of G) { if (s.x0 - g.x1 > H * 4) continue; const o = (Math.min(g.y1, s.y1) - Math.max(g.y0, s.y0)) / Math.min(g.y1 - g.y0, s.h); if (o > d) { d = o; r = g; } }
+      if (!r) G.push(r = { s: [], t: [], b: [], x0: s.x0, x1: s.x1 }); put(r, s);
+    }
+    // ระดับของบรรทัด ณ ตำแหน่ง x
+    const at = (g, x) => { const l = g.s; let a = 0, b = g.n; while (a < b) { const m = a + b >> 1; if (l[m].x0 < x) a = m + 1; else b = m; } const q = l.slice(Math.max(0, Math.min(a, g.n) - 4), Math.min(g.n, a + 4)); return [med(q.map(s => s.y0)), med(q.map(s => s.y1))]; };
+    for (const g of G) g.n = g.s.length;
+    // บรรทัดเดียวที่ถูกแยกเป็นสองสาย เพราะบางตัวสูงบางตัวเตี้ย ให้รวมกลับ
+    for (let again = true, k = 0; again && k < 6; k++) { again = false; G.sort((a, b) => b.n - a.n); for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) {
+      const a = G[i], b = G[j]; if (!a.n || !b.n || Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1) > H * 4) continue;
+      const x = b.x1 < a.x0 ? [b.x1, a.x0] : b.x0 > a.x1 ? [b.x0, a.x1] : [(Math.max(a.x0, b.x0) + Math.min(a.x1, b.x1)) / 2], [p, q] = at(a, x.length > 1 ? x[1] : x[0]), [u, v] = at(b, x[0]);
+      if (Math.min(q, v) - Math.max(p, u) < Math.min(q - p, v - u) * .35 && Math.abs(p + q - u - v) / 2 > H * 1.45) continue; a.s = a.s.concat(b.s).sort((s, t) => s.x0 - t.x0); a.n = a.s.length; a.x0 = Math.min(a.x0, b.x0); a.x1 = Math.max(a.x1, b.x1); b.n = 0; b.s = []; again = true;
+    } }
+    // สระ วรรณยุกต์ และชิ้นเล็กๆ ไปอยู่กับบรรทัดที่ใกล้ที่สุด
+    const home = (l, not) => { const x0 = Math.min(...l.map(s => s.x0)), x1 = Math.max(...l.map(s => s.x1)), y0 = Math.min(...l.map(s => s.y0)), y1 = Math.max(...l.map(s => s.y1)); let r = null, d = H * 1.3; for (const g of G) { if (g === not || !g.n || x1 < g.x0 - H * 1.2 || x0 > g.x1 + H * 1.2) continue; const [a, b] = at(g, (x0 + x1) / 2), e = Math.max(a - y1, y0 - b, 0); if (e < d) { d = e; r = g; } } return r; };
+    for (const g of [...G].sort((a, b) => a.n - b.n)) if (g.n < 4 && g.x1 - g.x0 < H * 4) { const k = home(g.s, g); if (k && k.n > g.n) { k.s.push(...g.s); g.n = 0; g.s = []; } }
+    for (const s of small) { const g = home([s]); if (g) g.s.push(s); }
+    const out = G.filter(g => g.n).map(g => { const q = g.s.slice(0, g.n), k = Math.ceil(q.length / 3), a = q.slice(0, k), b = q.slice(-k), X = l => med(l.map(s => (s.x0 + s.x1) / 2)), Y = l => med(l.map(s => s.y0 + s.y1)) / 2, w = X(b) - X(a), m = q.length > 5 && w > H * 4 ? (Y(b) - Y(a)) / w : 0; return { i: g.s.map(s => s.i), m: Math.abs(m) < .5 ? m : 0 }; });
+    if (big.length && big.length < n && deep < 3) for (const g of lines(big.map(s => L[s.i]), deep + 1)) out.push({ i: g.i.map(k => big[k].i), m: g.m });
+    return out;
+  }
+
   /* L: [{p, bb, skip}] ตามลำดับที่เขียน  คืนฟังก์ชันย้ายจุดของแต่ละเส้น (null = ไม่ขยับ) หรือ null ทั้งก้อนถ้าไม่ใช่ลายมือเป็นบรรทัด */
   function neaten(L, { rule = 0, PH = 1414 } = {}) {
     const S = L.map((s, i) => ({ i, bb: s.bb, x: (s.bb[0] + s.bb[2]) / 2, y: (s.bb[1] + s.bb[3]) / 2, w: s.bb[2] - s.bb[0], h: s.bb[3] - s.bb[1], skip: s.skip })), ink = S.filter(s => !s.skip); if (ink.length < 4) return null;
@@ -56,6 +89,6 @@ const Tidy = (() => {
     for (const s of S) if (s.skip) { let r = null, d = H * 1.3; for (const l of lines) { const e = Math.abs(l.rot(s.x, s.y)[1] - (l.b - H * .5)); if (e < d) { d = e; r = l; } } if (r) out[s.i] = go(r, s); }
     let lo = 0; for (const l of lines) lo = Math.max(lo, l.t + H - PH + 12); return { f: out, n: lines.length, H, over: lo > 0 };
   }
-  return { scribble, within, neaten, inside };
+  return { scribble, within, neaten, lines, inside };
 })();
 if (typeof module !== 'undefined') module.exports = Tidy;
