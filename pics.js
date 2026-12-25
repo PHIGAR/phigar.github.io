@@ -24,11 +24,11 @@ function makePics(app) {
   // โหลดรูปของหน้านี้จากในเครื่อง ที่ยังไม่มีค่อยขอจากที่ซิงก์ไว้เบื้องหลัง
   async function load(p) {
     let got = false; for (const o of p.pics || []) if (bits.has(o.im)) { const b = bits.get(o.im); bits.delete(o.im); bits.set(o.im, b); }
-    for (const o of want(p)) { const v = await rec(o.im); if (v && v.b) { const b = await createImageBitmap(v.b).catch(() => null); if (b) { bits.set(o.im, b); if (/png/.test(v.b.type)) clear.add(o.im); got = true; } } else if (o.u) fetchPic(o, p); }
+    for (const o of want(p)) { const v = await rec(o.im); if (v && v.b) { const b = await createImageBitmap(v.b).catch(() => null); if (b) { bits.set(o.im, b); if (/png|webp/.test(v.b.type)) clear.add(o.im); got = true; } } else if (o.u) fetchPic(o, p); }
     if (bits.size > 14) { const keep = new Set([...(p.pics || []), ...app.page().pics].map(o => o.im)); for (const k of [...bits.keys()]) { if (bits.size <= 14) break; if (!keep.has(k)) bits.delete(k); } } return got;
   }
   function fetchPic(o, p) {
-    if (busy.has(o.im) || !/^[\w-]{8,80}$/.test(o.u)) return; const j = (async () => { const b = await app.getBlob(o.u); await save({ id: o.im, b, u: o.u }); if (/png/.test(b.type)) clear.add(o.im); bits.set(o.im, await createImageBitmap(b)); app.ready(p); })();
+    if (busy.has(o.im) || !/^[\w-]{8,80}$/.test(o.u)) return; const j = (async () => { const b = await app.getBlob(o.u); await save({ id: o.im, b, u: o.u }); if (/png|webp/.test(b.type)) clear.add(o.im); bits.set(o.im, await createImageBitmap(b)); app.ready(p); })();
     busy.set(o.im, j); j.catch(e => console.warn('pic', e.message)).finally(() => setTimeout(() => busy.delete(o.im), bits.has(o.im) ? 0 : 20000));
   }
 
@@ -97,11 +97,13 @@ function makePics(app) {
   function layers(g, p, K, ink) { let z = -1; for (const o of order(p.pics || [], p)) { if (o.ov) { ink(z, o.z || 0); z = Math.max(z, o.z || 0); } draw(g, o, K); } ink(z, Infinity); }
 
   return {
+    // เก็บรูปที่แต่งแล้วเป็นรูปใหม่ more = รูปก่อนแต่ง ค่าที่ตั้ง และหน้ากาก เก็บเฉพาะในเครื่องนี้
+    rec, async keep(b, more) { const id = app.uid(), m = await createImageBitmap(b); if (/png|webp/.test(b.type)) clear.add(id); await save({ id, b, ...more }); bits.set(id, m); return id; },
     boot, add, load, compose, all, corners, hit, order, solid, covers, coverMap, liftMap, above, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
     // ซิงก์: หาที่อยู่ของรูปที่ส่งขึ้นไปแล้ว หรือส่งขึ้นไปตอนนี้
     own: async im => !!((await rec(im)) || {}).b,
     async upload(o, up, gone) { const v = await rec(o.im); if (!v) return null; if (!v.u || (gone && gone(v.u))) { v.u = await up(v.b); await save(v); } return v.u; },
-    async blob(im) { const v = await rec(im); return v && v.b || null; }, async put(b, id) { if (await rec(id)) return; await save({ id, b }); if (/png/.test(b.type)) clear.add(id); },
+    async blob(im) { const v = await rec(im); return v && v.b || null; }, async put(b, id) { if (await rec(id)) return; await save({ id, b }); if (/png|webp/.test(b.type)) clear.add(id); },
     async sweep(used) { for (const k of [...bits.keys()]) if (!used.has(k)) bits.delete(k); if (!db) return; for (const k of await run('readonly', s => s.getAllKeys())) if (!used.has(k)) await run('readwrite', s => s.delete(k)); }
   };
 }

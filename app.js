@@ -10,7 +10,7 @@ const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) 
 const icon = (b, n) => b.querySelector('use').setAttribute('href', '#i-' + n);
 let toastT; const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); };
 
-let cloud = null, voice = null, ply = null, study = null, glow = null, pics = null, vault = null, side = null, reader = null, shop = null, lays = null, packs = null;
+let cloud = null, voice = null, ply = null, study = null, glow = null, pics = null, vault = null, side = null, reader = null, shop = null, lays = null, packs = null, photo = null;
 /* ---------- ที่เก็บข้อมูลในเครื่อง ---------- */
 const Store = {
   mem: { books: new Map(), pages: new Map() },
@@ -359,7 +359,7 @@ function up(e) {
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up); stage.addEventListener('lostpointercapture', up); stage.addEventListener('contextmenu', e => e.preventDefault());
 stage.addEventListener('wheel', e => { e.preventDefault(); if (flip) return; if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * .0022 * (e.deltaMode ? 20 : 1))); else { view = { ...view, x: view.x - (e.shiftKey ? e.deltaY : e.deltaX), y: view.y - (e.shiftKey ? 0 : e.deltaY) }; applyView(); } }, { passive: false });
-for (const t of ['touchmove', 'gesturestart']) document.addEventListener(t, e => { if (!e.target.closest('#pop,#shelf,#pages,#sheet,#selbar,#tray,#opts,input,textarea,.hs,.hp,.tx')) e.preventDefault(); }, { passive: false });
+for (const t of ['touchmove', 'gesturestart']) document.addEventListener(t, e => { if (!e.target.closest('#pop,#shelf,#pages,#sheet,#selbar,#tray,#opts,input,textarea,.hs,.hp,.tx,.box,#pe,#pz')) e.preventDefault(); }, { passive: false });
 function zoomAt(x, y, k) { const s = clamp(view.s * k, .15, 24), r = s / view.s; view = { s, x: x - (x - view.x) * r, y: y - (y - view.y) * r }; applyView(); }
 
 const tiltOf = e => e.pointerType === 'pen' ? clamp((Math.hypot(e.tiltX || 0, e.tiltY || 0) - 28) / 35, 0, 1) : 0;
@@ -574,6 +574,7 @@ function showSel() {
   if (sel.list.length || sel.objs.length) [0x26262b, 0xd6455d, 0x3565e0, 0xd9a13a].forEach(c => { const x = el('button', 'sw'), i = el('i'); i.style.background = c === 0xd9a13a ? 'linear-gradient(135deg,#d9a13a,#fff 50%,#d9a13a 64%)' : hex(c); x.ariaLabel = $t('เปลี่ยนสี'); x.append(i); x.onclick = () => { mark(); replaceSel(sel.list.map(s => ({ ...s, c, b: c === 0xd9a13a && s.b !== B.HL ? B.METAL : s.b, _g: null }))); sel.objs.forEach(o => o.c = c); drawTapes(); showSel(); touch(); need(); }; b.append(x); });
   const ph = sel.pics.filter(o => !isNote(o)), nt = sel.pics.filter(isNote), set = (l, f) => { mark(); l.forEach(f); bounds(); sync(); showSel(); touch(); };
   if (ph.length) add($t('กรอบรูป'), x => openPop(x, () => { H($t('กรอบรูป')); const g = el('div', 'g'); FRAMES.forEach((n, i) => { const k = el('button', 'tb' + (ph.every(o => o.st === i) ? ' on' : ''), n); k.onclick = () => { closePop(); set(ph, o => o.st = i); }; g.append(k); }); pop.append(g); }, true));
+  if (ph.length === 1 && sel.pics.length === 1 && !sel.list.length && !sel.objs.length && !sel.tapes.length) add($t('แต่งรูป'), () => photo.open(ph[0])).id = 'selPh';
   if (nt.length) add($t('สีโน้ต'), x => openPop(x, () => { H($t('สีโน้ตแปะ')); pop.append(noteRow(i => { closePop(); set(nt, o => o.im = 'n' + i); })); }, true));
   if (sel.pics.length) add($t('ลำดับ'), x => openPop(x, () => { li($t('ไว้บนสุด'), '', () => { closePop(); mark(); raise(); bounds(); sync(); showSel(); touch(); }); li($t('ไว้ล่างสุด'), '', () => { closePop(); let z = Math.min(...page.pics.filter(mineF()).map(o => o.z || 0)) - sel.pics.length; set(pics.order(sel.pics), o => o.z = z++); }); }, true));
   if (study && study.can && sel.list.some(s => s.b !== B.HL)) add($t('เป็นตัวพิมพ์'), async x => { x.textContent = $t('กำลังอ่าน'); x.disabled = true; await inkToText(s0); if (sel === s0) showSel(); });
@@ -603,8 +604,13 @@ async function addPics(files, at) {
   for (const f of files.slice(0, 12)) try { const q = await pics.add(f), k = Math.min(1, 440 / Math.max(q.w, q.h)), n = out.length; out.push({ id: uid(), im: q.im, x: Math.round(clamp(mx + n * 34, 40, PW - 40)), y: Math.round(clamp(my + n * 34, 40, PH - 40)), w: Math.round(q.w * k), h: Math.round(q.h * k), a: 0, st: 0, z: topZ() + n, ov: 1 }); } catch (e) { console.warn('pic', e); bad++; }
   if (bad) toast(out.length ? $t`เปิดรูปไม่ได้ ${bad} รูป` : $t('เปิดรูปนี้ไม่ได้ ลองใช้ไฟล์ JPG หรือ PNG')); if (!out.length) return; for (let i = 0; i < 40 && (live || flip); i++) await nap(100); if (page !== p) { toast($t('เปลี่ยนหน้าไปก่อน จึงยังไม่ได้วางรูป')); return; } putPics(out);
 }
+// รูปที่แต่งเสร็จแทนที่รูปเดิมบนหน้า กดเลิกทำได้รูปเดิมคืน
+function swapPic(pid, id, q) {
+  const o = page.id === pid && page.pics.find(o => o.id === id); if (!o) return toast($t('รูปนี้ไม่อยู่บนหน้าแล้ว จึงยังไม่ได้เปลี่ยน')); if (seen(o) && Lay.at(page, o.z).lock) return void held();
+  mark(); const n = { ...o, im: q.im, w: q.w, h: q.h, x: Math.round(clamp(o.x + (q.dx || 0), 0, PW)), y: Math.round(clamp(o.y + (q.dy || 0), 0, PH)) }; delete n.u; page.pics = page.pics.map(p => p === o ? n : p); clearSel(); setTool('lasso'); sync(); setSel([], [], [], [n]); touch();
+}
 async function addSnip(blob, w, h) { const p = page, q = await pics.add(blob), [x, y] = midView(); for (let i = 0; i < 40 && (live || flip); i++) await nap(100); if (page !== p) return; putPics([{ id: uid(), im: q.im, x: Math.round(clamp(x, w / 2 + 10, PW - w / 2 - 10)), y: Math.round(clamp(y, h / 2 + 10, PH - h / 2 - 10)), w: Math.round(w), h: Math.round(h), a: 0, st: 0, z: topZ(), ov: 1 }]); }
-const usable = () => book && !$('hw') && $('rst').hidden && $('shelf').hidden && $('pages').hidden && $('sheet').hidden && $('rev').hidden && !rep && !ply && !flip && !queue.length;
+const usable = () => book && !$('hw') && !$('pz') && !$('pe') && !$('kt') && $('rst').hidden && $('shelf').hidden && $('pages').hidden && $('sheet').hidden && $('rev').hidden && !rep && !ply && !flip && !queue.length;
 addEventListener('copy', e => { if (sel && clip && !(e.target.closest && e.target.closest('input,textarea,[contenteditable]'))) { e.preventDefault(); e.clipboardData.setData('text/plain', 'muek:' + clip.key); } });
 addEventListener('paste', e => {
   if (!usable() || e.target.closest && e.target.closest('input,textarea,[contenteditable]')) return; const d = e.clipboardData, f = [...d.files].filter(q => q.type.startsWith('image/')), s = d.getData('text/plain'); if (reading) setRead(false);
@@ -1252,6 +1258,7 @@ function starters() {
 }
 function placeAt(c) { const [x, y] = midView(), b = c.bb; if (reading) setRead(false); place(c, x - (b[0] + b[2]) / 2, y - (b[1] + b[3]) / 2); audio(); whoosh(2400, 900, .2, .12); }
 function startSide() {
+  photo = makePhoto({ el, svgI, toast, closePop, pics, page: () => page, put: swapPic });
   packs = makeKit({ el, prefs, savePrefs, toast, uid, sget, sset, pics, side: () => side, own: () => own, vault: () => vault, PW, PH, B, thumb, sweep, saveFile, askFile, closePop, pdf: (...a) => study.pdf(...a), changed: () => redrawLib(), make: (b, c, w, p, s) => mkStroke(b, c, w, p, s) });
   side = makeSide({ kit: () => packs, el, svgI, uid, PW, PH, B, HOLO, prefs, savePrefs, toast, pop, H, li, openPop, closePop, pics, vault, flush, fullPage, fit, dockBottom, addSnip, usePen, placeAt, starters, mine, make: (b, c, w, p, s) => mkStroke(b, c, w, p, s), tool: () => tool, toolName: f => f.pid ? own.name(f.pid) : T[f.id].n, penOf: id => own.pen(id), books: () => books, book: () => book, pi: () => pi, busy: () => !!(live || flip || queue.length || pan),
     libBar() { if (!$('shelf').hidden) safeBar(); }, openAt: (b, i) => openBook(b, i),
@@ -1300,7 +1307,7 @@ async function boot() {
   new ResizeObserver(layout).observe(stage); recChanged(); if (!cloud) startCloud(); if (askedMic()) toast($t('อนุญาตไมค์แล้ว กดปุ่มไมค์เพื่อเริ่มอัด'));
   if (!framed && navigator.storage && navigator.storage.persist && mine().length) navigator.storage.persist().catch(() => {});   // ขอไม่ให้เบราว์เซอร์ล้างสมุดเองเมื่อพื้นที่น้อย
   $('gl').addEventListener('webglcontextlost', e => { e.preventDefault(); Help.note('c', 'webgl context lost'); flush().then(() => location.reload()); });
-  window.muek = { get own() { return own; }, get packs() { return packs; }, useTpl, keepTpl, like, get shop() { return shop; }, counted, take, importFiles, syncPop: () => syncPop($('bMore')), get side() { return side; }, get reader() { return reader; }, get hand() { return hand; }, get queue() { return queue; }, get beam() { return beam; }, get lays() { return lays; }, get low() { return low; }, curL, lowOf, thumb, held, toLayer, startReplay, Store, neaten, usePen, get job() { return job; }, get pics() { return pics; }, get sel() { return sel; }, get clip() { return clip; }, addPics, addNote, paste, setTool, setSel, get study() { return study; }, get glow() { return glow; }, backup, openVault, get vault() { return vault; }, setMark, sset, sget, folders, shotPage, showPages, openReview, exportPDF, get voice() { return voice; }, get ply() { return ply; }, startPly, tapAt, get cloud() { return cloud; }, get books() { return books; }, get book() { return book; }, openBook, go, follow, linkAt, jump, tplOf, newBook, get trail() { return trail; }, get E() { return E; }, get page() { return page; }, M, draw, sync, need, B, fit, get view() { return view; }, set view(v) { view = v; applyView(); } };
+  window.muek = { get own() { return own; }, get packs() { return packs; }, get photo() { return photo; }, useTpl, keepTpl, like, get shop() { return shop; }, counted, take, importFiles, syncPop: () => syncPop($('bMore')), get side() { return side; }, get reader() { return reader; }, get hand() { return hand; }, get queue() { return queue; }, get beam() { return beam; }, get lays() { return lays; }, get low() { return low; }, curL, lowOf, thumb, held, toLayer, startReplay, Store, neaten, usePen, get job() { return job; }, get pics() { return pics; }, get sel() { return sel; }, get clip() { return clip; }, addPics, addNote, paste, setTool, setSel, get study() { return study; }, get glow() { return glow; }, backup, openVault, get vault() { return vault; }, setMark, sset, sget, folders, shotPage, showPages, openReview, exportPDF, get voice() { return voice; }, get ply() { return ply; }, startPly, tapAt, get cloud() { return cloud; }, get books() { return books; }, get book() { return book; }, openBook, go, follow, linkAt, jump, tplOf, newBook, get trail() { return trail; }, get E() { return E; }, get page() { return page; }, M, draw, sync, need, B, fit, get view() { return view; }, set view(v) { view = v; applyView(); } };
 }
 // หน้าเปิดรุ่นก่อนยังไม่รู้จักไฟล์เลเยอร์ (กำลังเปลี่ยนรุ่นพอดี) โหลดเองก่อนเริ่ม
 (typeof Lay === 'undefined' ? script('layers.js') : Promise.resolve()).then(boot).catch(e => { console.error(e); if (!document.querySelector('#splash button:not(#spH)') && !muekAgain()) muekStop($t('เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง')); });
