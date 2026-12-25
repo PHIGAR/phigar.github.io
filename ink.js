@@ -83,6 +83,10 @@ void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 c=texelFetch(uA,q,0); if(c.a<.
   if(uCn>0 && uCt<63.5){ vec2 p=(vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr-uView.xy)/uView.z; vec3 m=texture(uCov,p/vec2(1000.,1414.)).rgb*255.; if(m.r>uCt+.5) f*=1.-m.g/255.; }
   oC=c*f; oM=texelFetch(uB,q,0)*f; }`;
 
+const FS_STAMP = `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D uT; uniform vec3 uView; uniform vec2 uRes; uniform float uDpr;
+void main(){ vec2 q=(vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr-uView.xy)/uView.z/vec2(${PW}.,${PH}.); if(q.x<0.||q.y<0.||q.x>1.||q.y>1.) discard; o=texture(uT,q); }`;
+
 const VS_FULL = `#version 300 es
 void main(){ vec2 v=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.; gl_Position=vec4(v,0,1); }`;
 
@@ -216,9 +220,10 @@ void main(){
 }`;
 
 class InkEngine {
-  constructor(cv) {
+  // fast = ส่งภาพขึ้นจอทันทีไม่รอรอบของเบราว์เซอร์ ปลายเส้นไวขึ้น แต่หมึกกับข้อความอาจขยับไม่พร้อมกันตอนเลื่อนหรือซูม จึงปิดไว้เป็นปกติ
+  constructor(cv, fast) {
     this.cv = cv;
-    const gl = this.gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, desynchronized: true, powerPreference: 'high-performance' });
+    const gl = this.gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, desynchronized: !!fast, powerPreference: 'high-performance' });
     if (!gl) throw new Error('no-webgl2');
     this.pInk = this.prog(VS, FS_INK); this.pHl = this.prog(VS, FS_HL); this.pWet = this.prog(VS, FS_WET);
     this.pComp = this.prog(VS_FULL, FS_COMP); this.pFlip = this.prog(VS_FULL, FS_FLIP);
@@ -414,6 +419,11 @@ class InkEngine {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   snap() { this.gesture = false; const f = this.fbo(this.rw, this.rh, 1); this.frame(f); return f; }
+  // วางผืนภาพขนาดหนึ่งหน้า (ข้อความและเทป) ทับภาพที่ถ่ายไว้ ใช้ตอนพลิกหน้า ให้ข้อความม้วนไปกับกระดาษ
+  stamp(f, c) {
+    const gl = this.gl, P = this.pStamp = this.pStamp || this.prog(VS_FULL, FS_STAMP), u = P.u, t = this.plain(c, gl.RGBA, gl.RGBA8, true); gl.bindFramebuffer(gl.FRAMEBUFFER, f.f); gl.viewport(0, 0, this.rw, this.rh); gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
+    this.bindT(P, 'uT', 0, t); gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.deleteTexture(t);
+  }
   drawFlip(top, bot, F, C, R, back) {
     const gl = this.gl, P = this.pFlip, u = P.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.rw, this.rh); gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
     this.bindT(P, 'uTop', 0, top.t[0]); this.bindT(P, 'uBot', 1, bot.t[0]);
@@ -433,11 +443,61 @@ class InkEngine {
   }
 }
 
+/* ปากกาที่ผู้ใช้ออกแบบเอง
+   รูปร่างเส้นคำนวณเสร็จตั้งแต่ตอนเขียน แล้วเก็บเป็นเส้นธรรมดา (ตำแหน่ง รัศมี ความเข้ม) เครื่องที่ไม่มีปากกานี้หรือแอพรุ่นก่อนจึงเปิดดูได้เหมือนกัน
+   b เนื้อหมึก  w ขนาด  c สี  p กดหนักเส้นหนา  v เร็วเส้นบาง  q หัวตัด  a องศาหัวตัด  t ปลายเรียว  j ขอบไม่เรียบ  d ความเข้ม  s มือนิ่ง
+   g ลายเส้น (0 เรียบ 1 ประ 2 จุด 3 ลูกปัด 4 คลื่น 5 ซิกแซก 6 เส้นคู่ 7 ตราประทับ)  sp ระยะห่าง  st ชื่อตรา  sh ตราที่วาดเอง  r หมุนตามเส้น */
+const PenKit = (() => {
+  const HID = -9, num = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.round(Math.max(a, Math.min(b, v)) * 100) / 100 : d; }, MATS = [B.FOUNTAIN, B.BALL, B.PENCIL, B.BRUSH, B.HL, B.METAL], TAU = Math.PI * 2;
+  const loop = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n * TAU)), ring = (x, y, r, q = r, n = 12) => loop(n, a => [x + Math.cos(a) * r, y + Math.sin(a) * q]), spike = (n, a, b) => loop(n * 2, t => { const r = Math.round(t / TAU * n * 2) % 2 ? b : a; return [Math.sin(t) * r, -Math.cos(t) * r]; });
+  const STAMPS = {
+    heart: [loop(22, t => [16 * Math.sin(t) ** 3 / 34, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 34])], star: [spike(5, .5, .21)], spark: [spike(4, .5, .13)],
+    flower: [loop(40, t => { const r = .34 + .14 * Math.cos(5 * t); return [Math.sin(t) * r, -Math.cos(t) * r]; }), ring(0, 0, .1)],
+    leaf: [[[-.46, .4], [-.42, .02], [-.16, -.3], [.44, -.44], [.34, .12], [.02, .36], [-.36, .32]], [[-.48, .46], [-.1, .06], [.24, -.26]]],
+    smile: [ring(0, 0, .47, .47, 22), ring(-.16, -.12, .035, .06, 6), ring(.16, -.12, .035, .06, 6), [[-.23, .12], [-.12, .23], [0, .27], [.12, .23], [.23, .12]]],
+    paw: [ring(0, .18, .23, .19, 14), ring(-.34, -.06, .09, .12, 9), ring(-.13, -.28, .09, .13, 9), ring(.13, -.28, .09, .13, 9), ring(.34, -.06, .09, .12, 9)],
+    cloud: [[[-.3, .26], [-.44, .2], [-.48, .06], [-.4, -.07], [-.27, -.1], [-.22, -.25], [-.06, -.33], [.1, -.29], [.19, -.16], [.33, -.15], [.45, -.03], [.46, .12], [.36, .25], [.2, .27], [-.3, .26]]],
+    arrow: [[[-.48, 0], [.46, 0]], [[.2, -.26], [.46, 0], [.2, .26]]], check: [[[-.42, .02], [-.14, .32], [.44, -.34]]]
+  };
+  const shape = P => P.st === 'me' && P.sh ? P.sh.map(l => { const o = []; for (let i = 0; i + 1 < l.length; i += 2) o.push([l[i] / 100, l[i + 1] / 100]); return o; }) : STAMPS[P.st] || STAMPS.heart;
+  // ข้อมูลปากกาอาจมาจากเครื่องอื่นหรือไฟล์สำรอง รับเฉพาะช่วงที่รู้จัก
+  function clean(o) {
+    if (!o || typeof o !== 'object') return null; const g = num(o.g, 0, 7, 0) | 0, sh = Array.isArray(o.sh) ? o.sh.slice(0, 8).filter(Array.isArray).map(l => l.slice(0, 160).map(v => Math.round(num(v, -50, 50, 0)))).filter(l => l.length > 1).map(l => l.length & 1 ? l.slice(0, -1) : l) : [];
+    const P = { n: String(o.n || '').slice(0, 30), b: MATS.includes(o.b) ? o.b : B.BALL, c: num(o.c, 0, 0xffffff, 0x25304d) | 0, w: num(o.w, g ? 4 : .8, g === 7 ? 100 : 60, 5), p: num(o.p, 0, 1, .3), v: num(o.v, 0, 1, 0), q: num(o.q, 0, 1, 0), a: num(o.a, 0, 180, 45), t: num(o.t, 0, 1, 0), j: num(o.j, 0, 1, 0), d: num(o.d, 0, 1, .7), s: num(o.s, 0, 1, 0), g, sp: num(o.sp, 0, 1, .3), st: STAMPS[o.st] ? o.st : 'heart', r: o.r ? 1 : 0 };
+    if (o.st === 'me' && sh.length) { P.st = 'me'; P.sh = sh; } return P;
+  }
+  function dims(P, w, q, v, dx, dy, tilt) {
+    let r = w / 2 * (1 + P.p * (q - .5) * 1.75) * (1 - P.v * Math.min(.78, v * .32)); if (P.q) { const k = dx || dy ? Math.abs(Math.sin(Math.atan2(dy, dx) + P.a * Math.PI / 180)) : .6; r *= 1 - P.q * .9 * (1 - k); } if (P.b === B.PENCIL) r *= 1 + tilt * 4;
+    const d = P.b === B.FOUNTAIN ? .42 + .58 * P.d : P.b === B.PENCIL ? Math.max(.2, Math.min(.98, .3 + .62 * P.d + (q - .5) * .4 - tilt * .2)) : P.b === B.BRUSH ? Math.max(.12, .2 + .85 * P.d - v * .1) : 1; return [Math.max(.2, r), Math.min(1, d)];
+  }
+  const bump = (s, x) => { const i = Math.floor(x), f = x - i, h = k => { const v = Math.sin((k + s * 917) * 127.1) * 43758.5453; return v - Math.floor(v); }; return h(i) + (h(i + 1) - h(i)) * f * f * (3 - 2 * f); };
+  const wide = (P, w) => P.g === 7 ? Math.max(.9, w * .1) : P.g === 6 ? w * .28 : P.g === 4 || P.g === 5 ? Math.max(1, w * .3) : w;
+  // แต่งเส้นที่เขียน (ทุก 5 ค่า: x y รัศมี ความเข้ม เวลา) ให้เป็นลายของปากกา  done = ยกปากกาแล้ว จึงเรียวปลายได้
+  function dress(o, P, w, seed, done) {
+    const n = o.length / PS; if (!n || !(P.g || P.t || P.j)) return o; const L = new Float64Array(n), h = w / 2, out = []; for (let i = 1; i < n; i++) L[i] = L[i - 1] + Math.hypot(o[i * PS] - o[i * PS - PS], o[i * PS + 1] - o[i * PS - PS + 1]);
+    const T = L[n - 1], tl = P.t && T > w * .6 ? Math.min(T * .48, w * (1 + 9 * P.t)) : 0, thin = Math.min(1, P.t * 2), put = (x, y, r, a, t) => out.push(x, y, r, a, t);
+    const tap = s => { if (!tl) return 1; const k = Math.max(0, Math.min(1, s / tl, done ? (T - s) / tl : 1)); return 1 - thin + thin * (.08 + .92 * Math.sin(k * Math.PI / 2)); };
+    let i = 0; const at = s => {   // จุดบนเส้นที่ระยะ s พร้อมทิศ และขนาดเทียบกับขนาดปกติ
+      if (s < L[i]) i = 0; while (i < n - 2 && L[i + 1] < s) i++; const a = i * PS, b = Math.min(n - 1, i + 1) * PS, u = L[i + 1] > L[i] ? Math.max(0, Math.min(1, (s - L[i]) / (L[i + 1] - L[i]))) : 0, m = k => o[a + k] + (o[b + k] - o[a + k]) * u; const e = Math.max(0, i - 2) * PS, f = Math.min(n - 1, i + 3) * PS; let dx = o[f] - o[e], dy = o[f + 1] - o[e + 1]; const l = Math.hypot(dx, dy); if (l) { dx /= l; dy /= l; } else dx = 1;
+      const j = P.j ? 1 + P.j * 1.1 * (bump(seed, s / (w * .45 + 1)) - .5) : 1; return { x: m(0), y: m(1), k: m(2) / h * tap(s) * j, a: m(3), t: m(4), dx, dy }; };
+    const hide = q => put(q.x, q.y, HID, q.a, q.t), side = (q, d) => ({ ...q, x: q.x - q.dy * d, y: q.y + q.dx * d }), LIM = 60000;
+    if (!P.g) { for (let k = 0; k < n; k++) { const q = side(at(L[k]), P.j ? P.j * h * .55 * (bump(seed + 3, L[k] / (w * .8 + 1)) - .5) : 0); put(q.x, q.y, Math.max(.15, q.k * h), q.a, q.t); } return out; }
+    if (P.g === 1) { const on = w * 2.4, off = w * (1.5 + 3.5 * P.sp), st = Math.max(1, w * .35); for (let s = 0; s <= T && out.length < LIM; s += on + off) { const e = Math.min(T, s + on); hide(at(s)); for (let z = s; ; z = Math.min(e, z + st)) { const q = at(z); put(q.x, q.y, Math.max(.15, q.k * h), q.a, q.t); if (z >= e) break; } hide(at(e)); } }
+    else if (P.g === 2) for (let s = 0; s <= T && out.length < LIM; s += w * (1.2 + 2.8 * P.sp)) { const q = at(s); hide(q); put(q.x, q.y, Math.max(.15, q.k * h), q.a, q.t); hide(q); }
+    else if (P.g === 3) { const per = w * (1.4 + 2.2 * P.sp), st = Math.max(.8, per / 12); for (let s = 0; ; s = Math.min(T, s + st)) { const q = at(s); put(q.x, q.y, Math.max(.15, q.k * h * (.2 + .8 * Math.abs(Math.sin(Math.PI * (s / per + .5))))), q.a, q.t); if (s >= T || out.length > LIM) break; } }
+    else if (P.g < 6) { const per = w * (1.2 + 2.6 * P.sp), st = Math.max(.8, per / 12), wv = u => P.g === 4 ? Math.sin(u * TAU) : 1 - 4 * Math.abs(((u + .25) % 1 + 1) % 1 - .5); for (let s = 0; ; s = Math.min(T, s + st)) { const q = side(at(s), wv(s / per) * h * .7 * at(s).k); put(q.x, q.y, Math.max(.3, h * .3 * q.k), q.a, q.t); if (s >= T || out.length > LIM) break; } }
+    else if (P.g === 6) for (const d of [-1, 1]) { const g = q => side(q, d * h * (.34 + .55 * P.sp) * (.5 + .5 * q.k)); hide(g(at(0))); for (let k = 0; k < n; k++) { const q = g(at(L[k])); put(q.x, q.y, Math.max(.2, h * .26 * q.k), q.a, q.t); } hide(g(at(T))); }
+    else { const S = shape(P), th = Math.max(.45, w * .05); let k = 0; for (let s = 0; s <= T && out.length < LIM; s += w * (1.1 + 2.2 * P.sp), k++) { const q = at(s), z = w * (.35 + .65 * q.k), a = (P.r ? Math.atan2(q.dy, q.dx) : 0) + P.j * 1.6 * (bump(seed + 7, k * 3.7) - .5), c = Math.cos(a) * z, e = Math.sin(a) * z, xy = v => [q.x + v[0] * c - v[1] * e, q.y + v[0] * e + v[1] * c]; for (const l of S) { put(...xy(l[0]), HID, q.a, q.t); for (const v of l) put(...xy(v), th * (.6 + .4 * q.k), q.a, q.t); put(...xy(l[l.length - 1]), HID, q.a, q.t); } } }
+    return out;
+  }
+  return { clean, dims, dress, wide, shape, STAMPS, MATS };
+})();
+
 // ปลายปากกา: แปลงจุดดิบเป็นเส้นโค้งเรียบ พร้อมน้ำหนักมือ ความเร็ว และความเอียง
 class StrokeBuilder {
-  constructor(b, c, w, opt = {}) { this.b = b; this.c = c; this.w = w; this.k = 1 - (opt.steady || 0) * .85; this.sim = !!opt.sim; this.out = []; this.raw = []; this.v = 0; this.seed = Math.random(); this.pr = .3; }
+  constructor(b, c, w, opt = {}) { this.b = b; this.c = c; this.w = w; this.k = 1 - (opt.steady || 0) * .85; this.sim = !!opt.sim; this.pen = opt.pen || null; this.out = []; this.raw = []; this.v = 0; this.seed = Math.random(); this.pr = .3; }
   dims(p, v, dx, dy, tilt) {
-    const h = this.w / 2, q = Math.min(1, Math.max(0, p));
+    const h = this.w / 2, q = Math.min(1, Math.max(0, p)); if (this.pen) return PenKit.dims(this.pen, this.w, q, v, dx, dy, tilt);
     switch (this.b) {
       case B.FOUNTAIN: { const a = Math.atan2(dy, dx), nib = .68 + .55 * Math.abs(Math.sin(a + .75)); return [h * (.35 + 1.05 * q) * nib, Math.min(1, .66 + .42 * q / (1 + v * .5))]; }
       case B.PENCIL: return [h * (.75 + .5 * q) * (1 + tilt * 6), Math.max(.24, Math.min(.98, .44 + .54 * q - tilt * .24))];
@@ -468,12 +528,14 @@ class StrokeBuilder {
   }
   // เส้นชั่วคราวสำหรับแสดงผล: ต่อถึงปลายปากกาจริง + จุดที่คาดล่วงหน้า
   preview(pred) {
-    const R = this.raw, e = R[R.length - 1], o = this.out.slice(); if (R.length > 1) o.push(...e);
+    const R = this.raw, e = R[R.length - 1]; let o = this.out.slice(); if (R.length > 1) o.push(...e);
     if (pred && this.b !== B.HL && this.b !== B.SMEAR) for (const q of pred) o.push(q[0], q[1], e[2] * .96, e[3], e[4]);
+    if (this.pen) o = PenKit.dress(o, this.pen, this.w, this.seed, false);
     return { b: this.b, c: this.c, w: this.w, s: this.seed, p: o, born: performance.now() / 1000 };
   }
   finish() {
     const R = this.raw, e = R[R.length - 1], o = this.out; if (R.length > 1) o.push(...e);
+    if (this.pen) return mkStroke(this.b, this.c, PenKit.wide(this.pen, this.w), Float32Array.from(PenKit.dress(o, this.pen, this.w, this.seed, true)), this.seed, performance.now() / 1000);
     const n = o.length / PS;
     if ((this.b === B.BRUSH || (this.b === B.FOUNTAIN && this.sim)) && n > 8) { const k = Math.min(n >> 2, this.b === B.BRUSH ? 12 : 5); for (let i = 0; i < k; i++) o[(n - 1 - i) * PS + 2] *= .15 + .85 * (i / k); }
     return mkStroke(this.b, this.c, this.w, Float32Array.from(o), this.seed, performance.now() / 1000);

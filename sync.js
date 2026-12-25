@@ -41,7 +41,7 @@ const SyncCore = (() => {
   }
 
   const live = c => ((c || 1) & 1) === 1;
-  const tapeJ = t => J([t.x, t.y, t.a, t.len, t.h, t.pat, t.up ? 1 : 0, ...(t.z ? [t.z] : [])]), objJ = o => J([o.x, o.y, o.size, o.c, o.txt, ...(o.z ? [o.z] : [])]);
+  const tapeJ = t => J([t.x, t.y, t.a, t.len, t.h, t.pat, t.up ? 1 : 0, ...(t.z ? [t.z] : [])]), objJ = o => J([o.x, o.y, o.size, o.c, o.txt, ...(o.z || o.f !== undefined ? [o.z || 0] : []), ...(o.f !== undefined ? [o.f] : [])]);
   const picJ = o => J([o.im, o.x, o.y, o.w, o.h, o.a, o.st, o.z || 0, o.u || null, ...(o.ov ? [1] : [])]);
   const LIST = { t: 'tapes', o: 'objs', g: 'pics' }, virt = k => /^pl\d{4}[ms]\d[a-z0-9]+-/.test(k);   // virt = หน้าแพลนเนอร์ รู้หน้าตาจากรหัส ยังไม่เขียนก็ไม่ต้องส่ง
   function items(p) { const m = { '@p': J(p.tpl === undefined ? [p.paper, p.rule] : [p.paper, p.rule, p.tpl]) }; if (p.links && p.links.length) m['@l'] = J(p.links); if (p.layers) m['@y'] = J(p.layers); for (const o of p.pics || []) m['g' + o.id] = picJ(o); for (const t of p.tapes) m['t' + t.id] = tapeJ(t); for (const o of p.objs) m['o' + o.id] = objJ(o); return m; }
@@ -65,7 +65,7 @@ const SyncCore = (() => {
 
   // ชั้นของรูป ข้อความ และเทปอยู่ท้ายสุดของค่า รุ่นก่อนที่ยังเปิดค้างอยู่ไม่รู้จักและจะทำหาย จึงเติมคืนให้
   const TAIL = { g: 9, t: 7, o: 5 };
-  function extra(k, a, b) { if (k === '@l' || k === '@y') return a && a[1] !== null && b[1] === null ? [b[0] + 1, a[1]] : null; const n = k === '@p' ? 2 : TAIL[k[0]]; if (!n || !a || a[1] === null || b[1] === null) return null; const p = JSON.parse(a[1]), q = JSON.parse(b[1]); return p.length > n && q.length === n ? [b[0] + 1, J([...q, p[n]])] : null; }
+  function extra(k, a, b) { if (k === '@l' || k === '@y') return a && a[1] !== null && b[1] === null ? [b[0] + 1, a[1]] : null; const n = k === '@p' ? 2 : TAIL[k[0]]; if (!n || !a || a[1] === null || b[1] === null) return null; const p = JSON.parse(a[1]), q = JSON.parse(b[1]); return p.length > n && q.length >= n && q.length < p.length ? [b[0] + 1, J([...q, ...p.slice(q.length)])] : null; }
   const lay = (s, m) => { const g = sig(s); if (!m.has(g.k)) return s; const n = { ...s, z: m.get(g.k), _g: null }; sigs.set(n, g); return n; };
 
   // รวมหน้าจากอีกเครื่องเข้ากับหน้านี้ ต้องเรียก capPage ก่อน
@@ -88,7 +88,7 @@ const SyncCore = (() => {
     for (const k of d.items) {
       const v = y.i[k][1] === null ? null : JSON.parse(y.i[k][1]), id = k.slice(1);
       if (k === '@p') { if (v) { [p.paper, p.rule] = v; if (v.length > 2) p.tpl = String(v[2]); d.props = true; } continue; } if (k === '@l') { if (Array.isArray(v)) p.links = v; continue; } if (k === '@y') { if (Array.isArray(v)) p.layers = Lay.clean(v); continue; }
-      const f = LIST[k[0]]; if (!f) continue; const l = p[f] || [], i = l.findIndex(x => x.id === id), o = v && (f === 'pics' ? { id, im: String(v[0]), x: v[1], y: v[2], w: v[3], h: v[4], a: v[5], st: v[6], z: v[7], ...(v[8] ? { u: String(v[8]) } : {}), ...(v[9] ? { ov: 1 } : {}) } : f === 'tapes' ? { id, x: v[0], y: v[1], a: v[2], len: v[3], h: v[4], pat: v[5], up: !!v[6], ...(v[7] ? { z: +v[7] || 0 } : {}) } : { id, x: v[0], y: v[1], size: v[2], c: v[3], txt: String(v[4]), ...(v[5] ? { z: +v[5] || 0 } : {}) });
+      const f = LIST[k[0]]; if (!f) continue; const l = p[f] || [], i = l.findIndex(x => x.id === id), o = v && (f === 'pics' ? { id, im: String(v[0]), x: v[1], y: v[2], w: v[3], h: v[4], a: v[5], st: v[6], z: v[7], ...(v[8] ? { u: String(v[8]) } : {}), ...(v[9] ? { ov: 1 } : {}) } : f === 'tapes' ? { id, x: v[0], y: v[1], a: v[2], len: v[3], h: v[4], pat: v[5], up: !!v[6], ...(v[7] ? { z: +v[7] || 0 } : {}) } : { id, x: v[0], y: v[1], size: v[2], c: v[3], txt: String(v[4]), ...(v[5] ? { z: +v[5] || 0 } : {}), ...(v.length > 6 ? { f: /^(g:[A-Za-z0-9 ]{2,40}|u:[0-9a-f]{20})$/.test(v[6]) ? v[6] : '' } : {}) });
       p[f] = !o ? l.filter(x => x.id !== id) : i < 0 ? [...l, o] : l.map((x, j) => j === i ? o : x);
     }
     return d;
@@ -180,6 +180,13 @@ function makeSync(app) {
     for (const k in R) if (Array.isArray(R[k]) && C.newer(R[k], m[k]) && C.J(R[k]) !== C.J(m[k])) { m[k] = [...R[k]]; ch = true; } for (const k in m) if (C.J(m[k]) !== C.J(R[k])) up = true;
     if (ch) { app.savePrefs(); app.shelfMerged(); } if (up) { alive(); const d = JSON.parse(JSON.stringify({ v: 1, m })); await D('books', SH).set(d); remote.set(SH, d); }
   }
+  // ฟอนต์จากไฟล์ของผู้ใช้: ชื่ออยู่ในชั้นหนังสือ ตัวไฟล์ส่งครั้งเดียว ส่งไม่ได้ก็ไม่ขวางการซิงก์สมุด
+  async function fontUp() {
+    const O = app.own && app.own(); if (!O) return; const l = await O.up(u => !db.has || db.has('blob', u)), drop = Object.keys(list('dropF')); if (!l.length && !drop.length) return; await lim(getAssets, 90000).catch(() => {}); if (!assets) return;
+    for (const u of drop) { alive(); try { await assets.delete(u); } catch (e) { console.warn('sync font', e && e.code); } delete list('dropF')[u]; app.savePrefs(); }
+    for (const q of l) { alive(); const b = await q.get(); if (!b) continue; try { O.sent(q.id, (await lim(assets.upload(b, { type: b.type || 'font/ttf' }), 120000)).id); } catch (e) { console.warn('sync font', e && e.code); O.skip(q.id); } }
+  }
+  let fonting = false; async function fontDown() { const O = app.own && app.own(); if (!O || fonting) return; fonting = true; try { for (const q of await O.down()) await O.got(q.id, await app.getBlob(q.u)); } catch (e) { console.warn('sync font', e && (e.code || e.message)); } finally { fonting = false; } }
   function kick(ms) {
     if (!db || !remote || prefs.nosync || ['other', 'none', 'off', 'login'].includes(S.state)) return; ms = ms ?? (X ? Math.max(1800, sent + (big ? 15000 : 9000) - Date.now()) : big ? 6000 : 900);   // Drive: ส่งไวเมื่อเพิ่งเริ่มเขียน เขียนต่อเนื่องส่งทุก 9 วินาที
     const at = Date.now() + ms; if (timer && due <= at) return; clearTimeout(timer); due = at; timer = setTimeout(() => { timer = 0; run(); }, ms);
@@ -234,7 +241,7 @@ function makeSync(app) {
       delete b.sample; C.capBook(b, Date.now()); if (C.J(C.encBook(b)) === C.J(r)) continue; if (app.isOpenBook(b)) await app.idle(true); C.capBook(b, Date.now()); const m = C.mergeBook(b, r); await app.bookMerged(b, m.gone);
     }
     if (had) await app.dropSamples(); first = false; prefs.synced = 1; app.savePrefs();
-    await shelfPass(); await heal(books().filter(b => !b.sample)); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k] && !C.virt(k); if (dl || ul) jobs.push([b, k, dl, ul]); } }
+    await fontUp(); await shelfPass(); fontDown(); await heal(books().filter(b => !b.sample)); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k] && !C.virt(k); if (dl || ul) jobs.push([b, k, dl, ul]); } }
     let left = jobs.length; if (left) set('busy', left); if (jobs.some(j => j[3])) sent = Date.now();
     for (const b of l) {
       await pool(jobs.filter(j => j[0] === b), POOL, async ([, k, dl, ul]) => { alive(); if (!b.pages.includes(k)) { left--; return; } if (dl) await pull(b, k); if (b.up[k] || (ul && !b.sy.pr[k])) await push(b, k); set('busy', --left); });

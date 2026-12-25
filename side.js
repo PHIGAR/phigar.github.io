@@ -11,7 +11,7 @@ function makeSide(app) {
 
   /* ---------- กล่องดินสอ: ปากกาที่ใช้บ่อยพร้อมสีและขนาด แตะเดียวหยิบได้ ---------- */
   const DEF = [['fountain', 0x25304d, 3.8], ['ball', 0xd6455d, 2.6], ['pencil', 0x3a3a40, 4], ['hl', 0xfff08a, 26], ['metal', 0xd9a13a, 6]], hex = c => '#' + c.toString(16).padStart(6, '0'), RB = '<linearGradient id="rb"><stop stop-color="#ff9fc4"/><stop offset=".35" stop-color="#ffe38a"/><stop offset=".65" stop-color="#8fe8bd"/><stop offset="1" stop-color="#8ac4ff"/></linearGradient>';
-  const favs = () => prefs.fav || (prefs.fav = DEF.map(([id, c, w]) => ({ id, c, w })));
+  const favs = () => { if (!prefs.fav) prefs.fav = DEF.map(([id, c, w]) => ({ id, c, w })); const l = prefs.fav.filter(f => !f.pid || app.penOf(f.pid)); if (l.length < prefs.fav.length) prefs.fav.splice(0, 99, ...l); return prefs.fav; };
   // ปากกาวาดเป็นรูปทรงของแต่ละชนิด หัวหันเข้าหากระดาษ
   function penArt(f) {
     const c = f.c === app.HOLO ? 'url(#rb)' : hex(f.c), sh = '<path d="M0 5h78" stroke="#fff" stroke-opacity=".35" stroke-width="2.4"/>', body = {
@@ -20,14 +20,15 @@ function makeSide(app) {
       pencil: `<path d="M0 3h54v14H0z" fill="${c}"/><path d="M0 7.500h54v5H0z" fill="#fff3"/><path d="M54 3 70 8v4l-16 5q2.500-7 0-14z" fill="#e9c795"/><path d="M69 7.700 77 10l-8 2.300z" fill="${c}"/>`,
       brush: `<path d="M0 6q30-3 46-1v10q-16 2-46-1z" fill="#b98b52"/><path d="M46 4.500h9v11h-9z" fill="#c9ced8"/><path d="M55 4.500q14 0 23 6.500-11 5-23 4.500z" fill="${c}"/>`,
       hl: `<path d="M0 0h48v20H0z" fill="#f4f3f0"/><path d="M0 0h34v20H0z" fill="${c}"/><path d="M48 3h11v14H48z" fill="#44464f"/><path d="M59 5h11l5 9H59z" fill="${c}"/>`,
+      mine: `<path d="M0 2.500h50v15H0z" fill="#fbfaf7"/><path d="M0 2.500h12v15H0z" fill="${c}"/><path d="M12 2.500h3v15h-3z" fill="#d9a13a"/><path d="m30 5 1.500 3.500 3.500.4-2.600 2.300.8 3.500-3.200-1.800-3.200 1.800.8-3.500L25 8.900l3.500-.4z" fill="${c}"/><path d="M50 4 68 8.500v3L50 16z" fill="#8f939e"/><path d="M68 9h7v2h-7z" fill="${c}"/>`,
       metal: `<path d="M0 3h52v14H0z" fill="${c}"/><path d="M0 5.500h52v3.500H0z" fill="#fff9"/><path d="M52 4 68 8.500v3L52 16z" fill="#8f939e"/><path d="M68 9h7v2h-7z" fill="${c}"/>` }[f.id];
     return `<svg viewBox="0 0 80 20"><defs>${f.c === app.HOLO ? RB : ''}</defs>${body}${sh}</svg>`;
   }
-  const same = f => { const t = app.tool(); return t.id === f.id && t.c === f.c && Math.abs(t.w - f.w) < .06; }, caseOn = () => prefs.pcase ?? innerWidth > 820;
+  const same = f => { const t = app.tool(); return t.id === f.id && (t.pid || '') === (f.pid || '') && t.c === f.c && Math.abs(t.w - f.w) < .06; }, caseOn = () => prefs.pcase ?? innerWidth > 820;
   function drawCase() {
     const d = $('case'); d.hidden = !caseOn(); if (d.hidden) return; const l = favs(), t = app.tool(), has = l.some(same);
-    d.replaceChildren(...l.map((f, i) => { const b = el('button', same(f) ? 'on' : ''); b.innerHTML = penArt(f); b.title = b.ariaLabel = $t`${app.toolName(f.id)} ขนาด ${f.w.toFixed(1)}`; b.onclick = () => same(f) ? menu(b, i) : app.usePen(f); return b; }));
-    if (t.b !== undefined && !has && l.length < 9) { const b = el('button', 'add'); b.append(svgI('plus')); b.title = b.ariaLabel = $t('เก็บปากกาที่ถืออยู่ลงกล่องดินสอ'); b.onclick = () => { l.push({ id: t.id, c: t.c, w: +t.w.toFixed(2) }); savePrefs(); drawCase(); }; d.append(b); }
+    d.replaceChildren(...l.map((f, i) => { const b = el('button', same(f) ? 'on' : ''); b.innerHTML = penArt(f); b.title = b.ariaLabel = $t`${app.toolName(f)} ขนาด ${f.w.toFixed(1)}`; b.onclick = () => same(f) ? menu(b, i) : app.usePen(f); return b; }));
+    if (t.b !== undefined && !has && l.length < 9) { const b = el('button', 'add'); b.append(svgI('plus')); b.title = b.ariaLabel = $t('เก็บปากกาที่ถืออยู่ลงกล่องดินสอ'); b.onclick = () => { l.push({ id: t.id, c: t.c, w: +t.w.toFixed(2), ...(t.pid ? { pid: t.pid } : {}) }); savePrefs(); drawCase(); }; d.append(b); }
   }
   function menu(b, i) { app.openPop(b, () => { const l = favs(), mv = j => { app.closePop(); l.splice(j, 0, l.splice(i, 1)[0]); savePrefs(); drawCase(); }; app.H($t('ปากกาในกล่อง')); if (i) app.li($t('เลื่อนขึ้น'), '', () => mv(i - 1)); if (i < l.length - 1) app.li($t('เลื่อนลง'), '', () => mv(i + 1)); app.li($t('เอาออกจากกล่อง'), '', () => { app.closePop(); l.splice(i, 1); savePrefs(); drawCase(); }); }, true); }
 
