@@ -67,10 +67,12 @@ const cache = new Map(); let undo = [], redo = [];
 const typedM = new Map(); let queued = false, lastT = 0, wetNext = 0, evT = 0; const M = { f: [], cpu: [], lat: [] };
 const need = () => { if (!queued) { queued = true; requestAnimationFrame(loop); } };
 const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
-let slow = 0, quality = 1;
+let slow = 0, quality = 1, lower = false;
 function loop(ts) {
   queued = false; const t0 = performance.now();
   if (flip) { stepFlip(ts); if (flip) { need(); return; } }
+  // เครื่องไม่ไหว ลดความละเอียดเพื่อรักษาความลื่น รอให้ยกมือก่อน และเปลี่ยนก่อนวาดเฟรม ภาพจะได้ไม่วูบกลางคัน
+  if (lower && !live && !pan) { lower = false; quality *= .8; layout(); }
   if (rep) stepReplay(ts); if (ply) stepPly();
   if (queue.length) stepQueue(ts);
   if (live && live.sb) E.live = live.sb.b === B.HL ? null : live.sb.preview(live.pred);
@@ -81,7 +83,7 @@ function loop(ts) {
     M.cpu.push(now - t0); if (dt < 200) { M.f.push(dt); if (dt > 24) slow++; else slow = Math.max(0, slow - .5); }
     if (evT) { M.lat.push(now - evT); evT = 0; }
     for (const k in M) if (M[k].length > 60) M[k].shift();
-    if (slow > 30 && quality > .5) { quality *= .8; slow = 0; layout(); }     // เครื่องไม่ไหว ลดความละเอียดเพื่อรักษาความลื่น
+    if (slow > 30 && quality > .5) { lower = true; slow = 0; }
   }
   if (prefs.hud) hud();
   if (live || beam.length || rep && rep.on || queue.length || ply && voice.playing) need(); else if (wet) { clearTimeout(wetNext); wetNext = setTimeout(need, 45); }
@@ -215,28 +217,33 @@ $('title').onchange = () => { book.title = $('title').value.trim() || $t('ไม
 
 /* ---------- พลิกหน้า ---------- */
 // ภาพนิ่งของหน้าที่เปิดอยู่ รวมข้อความกับเทป ซึ่งปกติเป็นคนละชั้นกับหมึก
-function still() {
-  const f = E.snap(); if (!page.objs.length && !page.tapes.length) return f; const c = document.createElement('canvas'), k = Math.min(2, Math.max(.3, view.s * E.dpr)), x = c.getContext('2d'); c.width = PW * k; c.height = PH * k; x.scale(k, k); drawObjs2D(x, page, low); E.stamp(f, c); return f;
+function still(all) {
+  const dress = page.objs.length || page.tapes.length ? f => E.stamp(f, c) : null, f = all ? null : E.snap(); if (!dress) return f || E.whole(900); const c = document.createElement('canvas'), k = all ? .9 : Math.min(2, Math.max(.3, view.s * E.dpr)), x = c.getContext('2d'); c.width = PW * k; c.height = PH * k; x.scale(k, k); drawObjs2D(x, page, low); if (all) return E.whole(900, dress); dress(f); return f;
 }
-async function go(d, drag, j = pi + d) {
+// sw = พลิกตามนิ้ว { p ความคืบหน้า 0-1 , done ยกนิ้วแล้ว , ok พลิกต่อหรือวางกลับ }
+async function go(d, drag, j = pi + d, sw = null) {
   if (flip || live || rep || queue.length) return; if (j < 0) return; clearSel(); audio();
   if (j >= book.pages.length) { const p = newPage(like(page)); cache.set(p.id, p); book.pages.push(p.id); E.more = 1; dirtyPages.add(p); touch(); }
-  const from = page, i0 = pi, np = await getPage(book.pages[j]); if (flip) return;
-  stopEdit(); E.live = null; E.wetOn = true; const a = still(); usePage(np, j); const b = still(); stage.classList.add('flip'); ox.clearRect(0, 0, E.w, E.h);
+  const from = page, i0 = pi, np = await getPage(book.pages[j]); if (flip || page !== from || sw && sw.done && !sw.ok) return;
+  stopEdit(); E.live = null; E.wetOn = true; const old = { undo, redo }, cut = view.x < 0 || view.y < 0 || view.x + PW * view.s > E.w || view.y + PH * view.s > E.h, pg = cut && d > 0 ? still(true) : null, a = still(); usePage(np, j); const pg2 = cut && d < 0 ? still(true) : null, b = still(); stage.classList.add('flip'); ox.clearRect(0, 0, E.w, E.h);
   const C = [PW, clamp((E.h - view.y) / view.s, 300, PH)], fwd = d > 0, q = PAPERS[(fwd ? from : np).paper] || PAPERS.white;
-  flip = { top: fwd ? a : b, bot: fwd ? b : a, C, back: q.col.map(v => v * .97), drag, from, i0, u: fwd ? 0 : 1, to: fwd ? 1 : 0, F: [...C] };
-  if (!drag) whoosh(); if (calm && !drag) return endFlip(); need();
+  flip = { top: fwd ? a : b, bot: fwd ? b : a, C, back: q.col.map(v => v * .97), pg: pg || pg2, old, sw, drag, from, i0, u: fwd ? 0 : 1, to: fwd ? 1 : 0, F: [...C] };
+  if (!drag && !sw) whoosh(); if (calm && !drag) return endFlip(); need();
 }
 function stepFlip(ts) {
-  const f = flip, R = 62; if (f.drag) { f.F = f.drag; f.last = ts; }
+  // ม้วนกระดาษเริ่มแบนสนิทแล้วค่อยๆ โค้งขึ้น และจบเมื่อพ้นขอบซ้ายของจอ หน้าจะได้ไม่กระโดดตอนเริ่มกับตอนจบ
+  const f = flip, w = f.sw, X = PW + Math.max(150, 2 * (view.x / view.s + 124) - 195), way = k => [f.C[0] - (X + PW) * k, f.C[1] - Math.sin(Math.PI * k) * 170];
+  if (f.drag) { f.F = f.drag; f.last = ts; }
+  else if (w && !w.done) { f.last = ts; f.F = way(f.to ? w.p : 1 - w.p); }
   else {
-    const dt = Math.min(130, ts - (f.last || ts)); f.last = ts; f.u += Math.sign(f.to - f.u) * dt / 520; const u = clamp(f.u, 0, 1), k = u * u * (3 - 2 * u);
-    const S = f.start || f.C; f.F = [S[0] + (-PW * 1.15 - S[0]) * k, S[1] + (f.C[1] - S[1]) * k - Math.sin(Math.PI * k) * 170]; if (f.back0) { f.F = [f.start[0] + (PW - f.start[0]) * k, f.start[1] + (f.C[1] - f.start[1]) * k]; }
+    if (w && !w.set) { w.set = true; let a = 0, b = 1; const k = f.to ? w.p : 1 - w.p; for (let i = 0; i < 20; i++) { const m = (a + b) / 2; m * m * (3 - 2 * m) < k ? a = m : b = m; } f.u = a; if (w.ok) whoosh(); else { f.to = 1 - f.to; f.undo = true; } }
+    const dt = Math.min(50, ts - (f.last || ts)); f.last = ts; f.u += Math.sign(f.to - f.u) * dt / 520; const u = clamp(f.u, 0, 1), k = u * u * (3 - 2 * u);
+    const S = f.start; f.F = S ? [S[0] + (-X - S[0]) * k, S[1] + (f.C[1] - S[1]) * k - Math.sin(Math.PI * k) * 170] : way(k); if (f.back0) { f.F = [f.start[0] + (PW - f.start[0]) * k, f.start[1] + (f.C[1] - f.start[1]) * k]; }
     if (f.u >= 1 && f.to === 1 || f.u <= 0 && f.to === 0) return endFlip();
   }
-  E.drawFlip(f.top, f.bot, f.F, f.C, R, f.back);
+  E.drawFlip(f.top, f.bot, f.F, f.C, Math.min(62, 1 + Math.hypot(f.F[0] - f.C[0], f.F[1] - f.C[1]) * .4), f.back, f.pg);
 }
-function endFlip() { const f = flip; flip = null; E.dirty = true; E.free(f.top); E.free(f.bot); stage.classList.remove('flip'); if (f.back0) usePage(f.from, f.i0); near(); need(); if (f.then) f.then(); }
+function endFlip() { const f = flip; flip = null; E.dirty = true; E.free(f.top); E.free(f.bot); E.free(f.pg); stage.classList.remove('flip'); if (f.back0 || f.undo) { usePage(f.from, f.i0); ({ undo, redo } = f.old); hist(); } near(); need(); if (f.then) f.then(); }
 $('bNext').onclick = () => go(1); $('bPrev').onclick = () => go(-1);
 
 /* ---------- ลิงก์ในหน้า ----------
@@ -297,7 +304,7 @@ const local = e => [e.clientX, e.clientY];
    มือที่วางก่อนปากกาก็ถูกตัดออกทันทีที่ปากกาแตะ และกระดาษกลับไปอยู่ที่เดิม */
 const palms = new Set(); let penId = null, penAt = -1e9, hovAt = -1e9, rubFrom = null; const now = () => performance.now(), penUp = () => { penId = null; penAt = now(); };
 addEventListener('pointerdown', e => {
-  if (e.pointerType === 'pen') { if (!e.target.closest || !e.target.closest('#stage')) return; penId = e.pointerId; for (const [k, p] of P) if (p.type === 'touch') { P.delete(k); palms.add(k); } if (pan) { if (now() - pan.t < 1500 || pan.moved < 40) { view = { ...pan.v }; applyView(); } pan = null; stage.style.cursor = ''; } if (live) cancelLive(); }
+  if (e.pointerType === 'pen') { if (!e.target.closest || !e.target.closest('#stage')) return; penId = e.pointerId; for (const [k, p] of P) if (p.type === 'touch') { P.delete(k); palms.add(k); } if (pan) { if (pan.sw) letGo(false); else if (now() - pan.t < 1500 || pan.moved < 40) { view = { ...pan.v }; applyView(); } pan = null; stage.style.cursor = ''; } if (live) cancelLive(); }
   else if (e.pointerType === 'touch' && penSeen && (penId !== null || now() - penAt < 260 || Math.max(e.width || 0, e.height || 0) > 64)) { palms.add(e.pointerId); e.stopImmediatePropagation(); e.preventDefault(); }
 }, true);
 addEventListener('pointermove', e => { if (e.pointerType === 'pen') { hovAt = now(); if (penId === e.pointerId && !e.buttons) penUp(); } else if (palms.has(e.pointerId)) e.stopImmediatePropagation(); }, true);
@@ -308,6 +315,7 @@ stage.addEventListener('pointerdown', e => {
   const [x, y] = local(e); P.set(e.pointerId, { x, y, x0: x, y0: y, type: e.pointerType, t: performance.now() }); try { stage.setPointerCapture(e.pointerId); } catch (_) {}
   if (e.pointerType === 'pen' && !penSeen) { penSeen = true; if (prefs.finger === undefined) toast($t('เจอปากกาแล้ว นิ้วจะใช้เลื่อนกระดาษแทน')); }
   const tch = [...P.values()].filter(p => p.type === 'touch');
+  if (pan && pan.sw) return;
   if (tch.length >= 2) { if (tapW) { clearTimeout(tapW.t); tapW = null; } cancelLive(); startPan(2); return; } const pen = e.pointerType === 'pen';
   if (tch.length && penSeen && now() - hovAt < 700 && !reading && !ply) { P.get(e.pointerId).soft = true; return; }   // ปากกายังลอยอยู่เหนือจอ รอดูก่อนว่าเป็นฝ่ามือหรือตั้งใจเลื่อน
   if (reading || ply || space || !pen && (e.button === 1 || e.button === 2) || e.pointerType === 'touch' && (prefs.finger === false || prefs.finger === undefined && penSeen)) { startPan(1); return; }
@@ -319,21 +327,33 @@ stage.addEventListener('pointerdown', e => {
   begin(e, px, py);
 });
 let cornerDrag = null;
-function startPan(n) { const a = [...P.values()]; a.forEach(p => p.soft = false); pan = { n, v: { ...view }, c: mid(a), d: dist(a), t: performance.now(), moved: 0 }; stage.style.cursor = 'grabbing'; }
+function startPan(n) { const a = [...P.values()]; a.forEach(p => { p.soft = false; p.px = p.x; p.py = p.y; }); pan = { n, v: { ...view }, c: mid(a), d: dist(a), t: performance.now(), moved: 0 }; stage.style.cursor = 'grabbing'; }
 const mid = a => [a.reduce((s, p) => s + p.x, 0) / a.length, a.reduce((s, p) => s + p.y, 0) / a.length], dist = a => a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 1;
 stage.addEventListener('pointermove', e => {
   const q = P.get(e.pointerId); if (!q) { if (e.pointerType === 'mouse' && page) { const k = !rep && !flip && linkAt(...toPage(...local(e))); stage.classList.toggle('lk', !!k && (k.nav || reading)); } if (tool.id === 'erase' || tool.id === 'smudge' || tool.id === 'laser') { hover = local(e); drawOverlay(); } return; }
   const [x, y] = local(e); q.x = x; q.y = y; hover = [x, y]; if (q.soft) { if (P.size > 1 || Math.hypot(x - q.x0, y - q.y0) < 26) return; q.soft = false; startPan(1); }
   if (cornerDrag) { const [a, b] = toPage(x, y); cornerDrag[0] = Math.min(a, PW - 8); cornerDrag[1] = clamp(b, PH - 520, PH); return; }
-  if (pan) { const a = [...P.values()], c = mid(a), d = dist(a), k = pan.n > 1 ? d / pan.d : 1; pan.moved = Math.max(pan.moved, Math.abs(c[0] - pan.c[0]) + Math.abs(c[1] - pan.c[1]) + Math.abs(d - pan.d)); pan.last = c; pan.k = k; const s = clamp(pan.v.s * k, .15, 24), r = s / pan.v.s; view = { s, x: c[0] - (pan.c[0] - pan.v.x) * r, y: c[1] - (pan.c[1] - pan.v.y) * r }; applyView(); return; }
+  if (pan) { const a = [...P.values()], c = mid(a), d = dist(a), k = pan.n > 1 ? d / pan.d : 1; pan.moved = Math.max(pan.moved, Math.abs(c[0] - pan.c[0]) + Math.abs(c[1] - pan.c[1]) + Math.abs(d - pan.d)); pan.last = c; pan.k = k;
+    // ปัดซ้ายขวาเมื่อเห็นเต็มความกว้างหน้า: แผ่นกระดาษพลิกตามนิ้วเลย ไม่เลื่อนทั้งหน้าไปก่อนแล้วค่อยพลิก
+    const dx = c[0] - pan.c[0], dy = c[1] - pan.c[1];
+    if (pan.sw) { const t = now(), w = pan.sw; w.v = w.v * .6 + (dx - w.x) / Math.max(1, t - w.t) * .4; w.x = dx; w.t = t; w.p = clamp((-dx * w.d - 12) / Math.min(E.w * .8, PW * view.s), 0, 1); need(); return; }
+    // ตำแหน่งนิ้วส่งมาทีละนิ้ว ระยะห่างระหว่างนิ้วจึงแกว่งแม้ไม่ได้ซูม ดูว่าแต่ละนิ้วไปทางเดียวกันไหมแทน
+    const mv = a.map(p => p.x - p.px), lo = Math.min(...mv), hi = Math.max(...mv); if (Math.abs(dy) > 24 || lo < -8 && hi > 8 || hi - lo > 70 && Math.min(Math.abs(lo), Math.abs(hi)) < 8 || a.some(p => Math.abs(p.y - p.py) > 40)) pan.free = true;
+    if (!pan.free && !calm && !ply && !rep && !live && !queue.length && (lo > 14 || hi < -14) && Math.abs(dx) > Math.abs(dy) * 1.8 && PW * pan.v.s <= E.w + 4) {
+      const d2 = dx < 0 ? 1 : -1, j = pi + d2; if (j >= 0 && j < book.pages.length) { view = { ...pan.v }; applyView(); pan.sw = { d: d2, p: 0, v: 0, x: dx, t: now() }; go(d2, null, j, pan.sw); return; }
+    }
+    const s = clamp(pan.v.s * k, .15, 24), r = s / pan.v.s; view = { s, x: c[0] - (pan.c[0] - pan.v.x) * r, y: c[1] - (pan.c[1] - pan.v.y) * r }; applyView(); return; }
   if (tapW && tapW.id === e.pointerId) { if (Math.hypot(x - q.x0, y - q.y0) < 6) return; wake(); }
   if (live) move(e);
 });
+// ยกนิ้วจากการพลิก: ไปต่อถ้าพลิกมาพอหรือปัดเร็ว ไม่อย่างนั้นวางกลับที่เดิม
+function letGo(on) { const w = pan.sw, v = now() - w.t > 90 ? 0 : -w.v * w.d; w.ok = on !== false && (w.p > .3 && v > -.25 || v > .35); w.done = true; P.clear(); pan = null; stage.style.cursor = ''; need(); }
 let hover = null;
 function up(e) {
   const had = P.delete(e.pointerId); if (!had) return; if (tapW && tapW.id === e.pointerId) { const w = tapW; tapW = null; clearTimeout(w.t); if (e.type === 'pointerup') follow(w.k); return; }
   if (cornerDrag) { const c = cornerDrag; cornerDrag = null; const f = flip; if (!f) return; f.drag = null; f.start = [...c]; f.u = 0; f.to = 1; if (c[0] > PW * .62) f.back0 = true; else whoosh(); need(); return; }
-  if (pan && pan.last && !pan.swiped && Math.abs(pan.k - 1) < .12 && PW * view.s <= E.w + 4) { const dx = pan.last[0] - pan.c[0], dy = pan.last[1] - pan.c[1]; if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) { P.clear(); pan = null; stage.style.cursor = ''; go(dx < 0 ? 1 : -1); return; } }
+  if (pan && pan.sw) return letGo(e.type === 'pointerup' && undefined);
+  if (pan && pan.last && !pan.swiped && Math.abs(pan.k - 1) < .12 && PW * view.s <= E.w + 4) { const dx = pan.last[0] - pan.c[0], dy = pan.last[1] - pan.c[1]; if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) { view = { ...pan.v }; applyView(); P.clear(); pan = null; stage.style.cursor = ''; go(dx < 0 ? 1 : -1); return; } }
   if (pan) { if (P.size) { if (pan.n > 1 && pan.moved > 12) startPan(1); return; } if (pan.n > 1 && pan.moved < 12 && performance.now() - pan.t < 280) $('bUndo').click(); const tap = pan.n === 1 && pan.moved < 7 && e.type === 'pointerup', quick = performance.now() - pan.t < 450; pan = null; stage.style.cursor = ''; if (tap) { const k = quick && !ply && (reading || e.pointerType === 'touch') && (linkAt(...toPage(...local(e))) || hand && hand.on && !reading && { hand: toPage(...local(e)) }); if (k) follow(k); else if (reading || ply) tapAt(...local(e)); } return; }
   if (live) e.type === 'pointercancel' ? cancelLive() : end(e);
 }

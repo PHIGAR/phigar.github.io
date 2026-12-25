@@ -48,6 +48,7 @@ layout(location=0) out vec4 oC; layout(location=1) out vec4 oM;
 void main(){
   if(under()) discard;
   float k=uView.z*uDpr, D=sdf(), den=mix(d.x,d.y,H), al, metal=0., holo=0., dm=1.;
+  float fa=1.; if(R>0.&&ty!=6&&R*k<.5){ fa=sqrt(R*k*2.); D-=.5/k-R; }   // เส้นบางกว่าหนึ่งจุดจอ ดู thin
   float g=texture(uPaper,p/97.).b, g2=texture(uPaper,p.yx/41.+.3).b, G=g*.55+g2*.45;
   if(ty==1){ D+=(G-.5)*1.1; al=clamp(.5-D*k*.8,0.,1.); dm=den; }
   else if(ty==2){ float g3=texture(uPaper,p/23.+.6).b; al=smoothstep(0.,-max(R*.6,.7/k),D)*smoothstep(1.02-den,1.42-den,G*.55+g3*.45+.16)*.42; dm=.92; }
@@ -56,7 +57,7 @@ void main(){
     al*=mix(1.,smoothstep(.34,.52,st*.7+G*.3),smoothstep(.72,.25,den)); dm=.95; }
   else if(ty==6){ al=smoothstep(0.,-R,D); al*=al*den*.22*(.5+G); dm=.85; }
   else { al=clamp(.5-D*k,0.,1.); if(ty==0) al*=mix(1.,smoothstep(.2,.42,G),.3); else { metal=1.; holo=ty==7?1.:0.; } dm=den; }
-  if(al<.003) discard;
+  al*=fa; if(al<.003) discard;
   oC=vec4(c*al,al); oM=vec4(metal*al,dm*al,holo*al,al);
 }`;
 
@@ -99,7 +100,9 @@ uniform vec3 uLamp,uTint,uPaperCol,uRuleCol,uDesk; uniform float uRough,uDark,uB
 const vec2 P=vec2(${PW}.,${PH}.);
 float box(vec2 q,vec2 h,float r){ q=abs(q)-h+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
-float ln(float x,float sp,float w,float px){ float v=abs(fract(x/sp-.5)-.5)*sp; return clamp((w-v)/px+.5,0.,1.); }
+// เส้นที่บางกว่าหนึ่งจุดจอ: กว้างคงที่หนึ่งจุดแล้วลดความเข้มแทน ไม่อย่างนั้นตอนซูมเส้นจะเข้มๆ จางๆ วูบไปมา
+float thin(float v,float w,float px){ float h=max(w,px*.5); return clamp((h-v)/px+.5,0.,1.)*sqrt(min(1.,w/h)); }
+float ln(float x,float sp,float w,float px){ return thin(abs(fract(x/sp-.5)-.5)*sp,w,px); }
 #ifdef LAY
 uniform sampler2D uAInk,uAMat,uOver; uniform float uLa;
 float inkA(vec2 uv,vec2 iv){ float l=texture(uLInk,uv).a*uLa, u=texture(uAInk,iv).a; l+=texture(uInk,iv).a*(1.-l); return u+l*(1.-u); }
@@ -140,9 +143,9 @@ void main(){
     float r=0.;
     if(uRule==1){ r=ln(p.y-120.,34.,.45,px)*step(100.,p.y)*step(p.y,1380.); }
     else if(uRule==2){ r=max(ln(p.x,25.,.35,px),ln(p.y-7.,25.,.35,px))*.75; }
-    else if(uRule==3){ vec2 q=(fract(vec2(p.x,p.y-7.)/25.-.5)-.5)*25.; r=clamp((1.15-length(q))/px+.5,0.,1.); }
+    else if(uRule==3){ vec2 q=(fract(vec2(p.x,p.y-7.)/25.-.5)-.5)*25.; float h=max(1.15,px*.62); r=clamp((h-length(q))/px+.5,0.,1.)*min(1.,1.15/h); }
     else if(uRule==4){ r=ln(p.y-120.,34.,.4,px)*step(100.,p.y)*step(p.y,1160.)*step(280.,p.x);
-      r=max(r,clamp((.9-abs(p.x-280.))/px+.5,0.,1.)*step(p.y,1170.)); r=max(r,clamp((.9-abs(p.y-1174.))/px+.5,0.,1.)); }
+      r=max(r,thin(abs(p.x-280.),.9,px)*step(p.y,1170.)); r=max(r,thin(abs(p.y-1174.),.9,px)); }
     c=mix(c,uRuleCol,r*.62);
     if(uHasBg>1.5){ vec4 g=texture(uBg,p/P); c=c*(1.-g.a)+g.rgb*(1.+((t.b-.5)*.05+(t2.b-.5)*.035)*uRough); } else if(uHasBg>.5) c*=texture(uBg,p/P).rgb;
     if(uLz>=0.){ vec2 q=(vec2(uLm.x*p.x+uLm.y*p.y,uLm.x*p.y-uLm.y*p.x)+uLm.zw-uLb.xy)/uLb.zw; if(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.){ vec4 g=textureLod(uLft,q,0.);
@@ -196,25 +199,25 @@ void main(){
 // การพลิกหน้า: ม้วนกระดาษรอบทรงกระบอก ลากได้จริงจากมุม
 const FS_FLIP = `#version 300 es
 precision highp float; out vec4 o;
-uniform sampler2D uTop,uBot; uniform vec3 uView; uniform vec2 uRes,uF,uC; uniform float uDpr,uR; uniform vec3 uBack;
+uniform sampler2D uTop,uBot,uPg; uniform float uOff; uniform vec3 uView; uniform vec2 uRes,uF,uC; uniform float uDpr,uR; uniform vec3 uBack;
 const vec2 P=vec2(${PW}.,${PH}.);
 vec3 S(sampler2D t,vec2 p){ vec2 s=(p*uView.z+uView.xy)*uDpr; return texture(t,vec2(s.x,uRes.y-s.y)/uRes).rgb; }
-bool inn(vec2 p){ return p.x>=0.&&p.y>=0.&&p.x<=P.x&&p.y<=P.y; }
+// ด้านหน้าของแผ่นที่กำลังพลิก: ส่วนที่เลยขอบจอใช้ภาพทั้งหน้า ไม่อย่างนั้นหมึกตรงขอบจอจะถูกยืดเป็นแท่งยาว
+vec3 T(vec2 p){ vec2 s=(p*uView.z+uView.xy)*uDpr; if(uOff>.5&&(s.x<.5||s.y<.5||s.x>uRes.x-.5||s.y>uRes.y-.5)) return texture(uPg,vec2(p.x,P.y-p.y)/P).rgb; return S(uTop,p); }
+// ส่วนที่อยู่ในกระดาษ ขอบเนียนหนึ่งจุดจอ
+float cv(vec2 p,float px){ vec2 a=min(p,P-p); return clamp(min(a.x,a.y)/px+.5,0.,1.); }
+float far(vec2 q){ return length(q-clamp(q,vec2(0),P)); }
 void main(){
   vec2 sc=vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr, p=(sc-uView.xy)/uView.z;
   vec2 n=normalize(uC-uF+vec2(.01,0)); const float PI=3.14159265;
-  float ax=(dot(uF,n)+dot(uC,n)-PI*uR)*.5, d=dot(p,n)-ax;
-  vec3 bot=S(uBot,p); vec3 c=bot;
-  float th; vec2 q;
-  if(d>uR){ if(inn(p)) c=bot*(1.-.5*exp(-(d-uR)/(uR*.7))); }
-  else if(d>0.){
-    th=asin(d/uR); q=p+n*((PI-th)*uR-d);
-    if(inn(q)){ float e=cos(th); c=mix(uBack,S(uTop,q),.16)*(.62+.42*e); }
-    else { q=p+n*(th*uR-d); if(inn(q)&&inn(p)) c=S(uTop,q)*(.55+.45*cos(th)); }
+  float px=1./(uView.z*uDpr), ax=(dot(uF,n)+dot(uC,n)-PI*uR)*.5, d=dot(p,n)-ax, sh=smoothstep(0.,40.,uR), ip=cv(p,px); vec3 c;
+  // หน้าล่างกับเงาของม้วน / ผิวม้วน / แผ่นที่พลิกมาแล้วทับหน้าเดิม  สีต่อกันทุกรอยต่อ จะได้ไม่เห็นเป็นเส้นตัด
+  if(d>-px){
+    c=S(uBot,p)*(1.-.5*sh*ip*exp(-max(0.,d-uR)/(uR*.7))); float th=asin(clamp(d/uR,0.,1.)), e=cos(th); vec2 q=p+n*((PI-th)*uR-d), f=p+n*(th*uR-d);
+    vec3 r=mix(c,T(f)*(.55+.45*e)*(1.-.36*sh*exp(-far(q)/34.)),cv(f,px)*ip); r=mix(r,mix(uBack,T(q),.16)*(.6+.35*e),cv(q,px)); c=mix(c,r,clamp((uR-d)/px+.5,0.,1.));
   } else {
-    q=p+n*(PI*uR-2.*d);
-    if(inn(q)) c=mix(uBack,S(uTop,q),.16)*(1.02-.16*exp(d/(uR*1.4)));
-    else { c=S(uTop,p); vec2 g=clamp(q,vec2(0),P); float w=length(q-g); if(inn(p)) c*=1.-.36*exp(-w/34.); }
+    vec2 q=p+n*(PI*uR-2.*d); c=S(uTop,p)*(1.-.36*sh*ip*exp(-far(q)/34.));
+    c=mix(c,mix(uBack,T(q),.16)*(1.02-.07*exp(d/(uR*1.4))),cv(q,px));
   }
   o=vec4(c,1);
 }`;
@@ -386,8 +389,9 @@ class InkEngine {
   frame(target = null) {
     const lim = this.limit;
     // หน้าที่แน่นมาก: ระหว่างเลื่อนหรือซูมใช้ภาพเดิมขยับตามนิ้วก่อน พอหยุดค่อยวาดให้คม
-    if (this.viewDirty) { const o = this.drawn, v = this.view, k = v.s / o.s, far = k > 1.6 || k < .75 || Math.abs(v.x - o.x * k) > this.w * .3 + Math.abs(k - 1) * this.w * 2 || Math.abs(v.y - o.y) > this.h * .3 && k === 1;
-      if (!this.gesture || this.ink.n + this.hl.n < 30000 || far) this.dirty = true; }
+    if (this.viewDirty) { const o = this.drawn, v = this.view, k = v.s / o.s, at = (q, n, P, b) => Math.min(P, Math.max(0, (b - q[n]) / q.s)), bare = (n, P, L) => at(v, n, P, 0) < at(o, n, P, 0) - .5 || at(v, n, P, L) > at(o, n, P, L) + .5;
+      // ใช้ภาพเดิมได้เฉพาะเมื่อมันคลุมทุกส่วนของหน้าที่เห็นอยู่ ไม่อย่างนั้นเส้นจะขาดหายที่ขอบแล้วโผล่กลับมา
+      if (!this.gesture || this.ink.n + this.hl.n < 80000 || k > 1.6 || k < .75 || bare('x', PW, this.w) || bare('y', PH, this.h)) this.dirty = true; }
     if (this.dirty) { this.viewDirty = false; this.drawn = { ...this.view };
       if (this.grp && !lim) this.drawLayers(); else { const ct = this.cf.length ? -1 : 64; this.above = false;
         this.drawInto(this.F, this.pInk, this.ink, 0, lim ? Math.min(lim[0], this.ink.n) : this.ink.n, true, 1, ct);
@@ -419,14 +423,20 @@ class InkEngine {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   snap() { this.gesture = false; const f = this.fbo(this.rw, this.rh, 1); this.frame(f); return f; }
+  // ภาพนิ่งทั้งหน้า ไม่ขึ้นกับว่าจอเห็นถึงไหน ผืนวาดของจอเก็บไว้แล้วใส่คืน  dress(f) วาดสิ่งที่อยู่คนละชั้นเพิ่ม
+  whole(w, dress) {
+    const K = ['F', 'V', 'Hl', 'W', 'U', 'rw', 'rh', 'w', 'h', 'dpr', 'view', 'live', 'more', 'liveOn'], keep = K.map(k => this[k]), h = Math.round(w * PH / PW); for (const k of K.slice(0, 5)) this[k] = null;
+    this.live = null; this.more = 0; this.view = { x: 0, y: 0, s: 1 }; this.w = PW; this.h = PH; this.dpr = w / PW; this.alloc(w, h); this.dirty = true; this.liveOn = true;
+    const f = this.snap(); if (dress) dress(f); for (const k of K.slice(0, 5)) this.free(this[k]); K.forEach((k, i) => this[k] = keep[i]); this.dirty = this.wetOn = true; return f;
+  }
   // วางผืนภาพขนาดหนึ่งหน้า (ข้อความและเทป) ทับภาพที่ถ่ายไว้ ใช้ตอนพลิกหน้า ให้ข้อความม้วนไปกับกระดาษ
   stamp(f, c) {
     const gl = this.gl, P = this.pStamp = this.pStamp || this.prog(VS_FULL, FS_STAMP), u = P.u, t = this.plain(c, gl.RGBA, gl.RGBA8, true); gl.bindFramebuffer(gl.FRAMEBUFFER, f.f); gl.viewport(0, 0, this.rw, this.rh); gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
     this.bindT(P, 'uT', 0, t); gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); gl.deleteTexture(t);
   }
-  drawFlip(top, bot, F, C, R, back) {
+  drawFlip(top, bot, F, C, R, back, pg) {
     const gl = this.gl, P = this.pFlip, u = P.u; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.rw, this.rh); gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
-    this.bindT(P, 'uTop', 0, top.t[0]); this.bindT(P, 'uBot', 1, bot.t[0]);
+    this.bindT(P, 'uTop', 0, top.t[0]); this.bindT(P, 'uBot', 1, bot.t[0]); this.bindT(P, 'uPg', 2, pg ? pg.t[0] : this.bg); gl.uniform1f(u.uOff, pg ? 1 : 0);
     gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr);
     gl.uniform2f(u.uF, F[0], F[1]); gl.uniform2f(u.uC, C[0], C[1]); gl.uniform1f(u.uR, R); gl.uniform3fv(u.uBack, back); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
