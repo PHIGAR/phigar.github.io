@@ -300,6 +300,8 @@ class InkEngine {
   faint(r) { return this.cf.some(q => q > r); }
   // สิ่งที่ถูกยกขึ้นมาลาก วาดเป็นชั้นเดียวแล้วเลื่อนตามนิ้วบน GPU  box = [x, y, w, h] ในหน่วยหน้ากระดาษ
   // over = รูปและข้อความของเลเยอร์ที่สูงกว่า (ทั้งหน้า)
+  // เปลี่ยนภาพของชิ้นที่ยกอยู่ (ตอนลากยืดของตกแต่ง)
+  swapLift(c, box) { const l = this.lift; if (!l) return; this.gl.deleteTexture(l.t); l.t = this.plain(c, this.gl.RGBA, this.gl.RGBA8, true); l.box = box; this.dirty = true; }
   setLift(c, box, z, over) { const gl = this.gl, f = c => this.plain(c, gl.RGBA, gl.RGBA8, true); if (this.lift) { gl.deleteTexture(this.lift.t); if (this.lift.o) gl.deleteTexture(this.lift.o); } this.lift = c ? { t: f(c), o: over ? f(over) : null, box, z, m: [1, 0, 0, 0] } : null; this.dirty = true; }
   liftUni(u) { const gl = this.gl, L = this.lift; gl.uniform1f(u.uLz, L ? L.z : -1); if (L) { gl.uniform4fv(u.uLm, L.m); gl.uniform4fv(u.uLb, L.box); } }
   fbo(w, h, n) {

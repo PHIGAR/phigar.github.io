@@ -42,7 +42,7 @@ function makeKit(app) {
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }, typ = n => /png$/.test(n) ? 'image/png' : /webp$/.test(n) ? 'image/webp' : 'image/jpeg';
   async function zip(l, pens = {}, n = '') {
     const z = app.vault().zipper(), M = { app: 'muek-kit', v: 1, n, at: Date.now(), items: [], imgs: {}, pens }; let miss = 0;
-    for (const v of l) { const { ink, bg, ...q } = v; q.g = (q.g || []).map(noU); await z.add('ink/' + v.id, ink, true); if (bg) { q.bg = `bg/${v.id}.${EXT[bg.type] || 'jpg'}`; await z.add(q.bg, bg); } for (const o of q.g) if (!isNote(o) && !M.imgs[o.im]) { const f = await pics.blob(o.im); if (!f) { miss++; continue; } M.imgs[o.im] = `img/${o.im}.${EXT[f.type] || 'jpg'}`; await z.add(M.imgs[o.im], f); } M.items.push(plain(q)); }
+    for (const v of l) { const { ink, bg, ...q } = v; q.g = (q.g || []).map(noU); await z.add('ink/' + v.id, ink, true); if (bg) { q.bg = `bg/${v.id}.${EXT[bg.type] || 'jpg'}`; await z.add(q.bg, bg); } for (const o of q.g) if (!noFile(o) && !M.imgs[o.im]) { const f = await pics.blob(o.im); if (!f) { miss++; continue; } M.imgs[o.im] = `img/${o.im}.${EXT[f.type] || 'jpg'}`; await z.add(M.imgs[o.im], f); } M.items.push(plain(q)); }
     await z.add('kit.json', J(M), true); return { blob: z.end(), miss };
   }
   async function look(f) {
@@ -56,7 +56,7 @@ function makeKit(app) {
     for (const q of M.items.slice(0, 500)) try {
       if (!q || typeof q !== 'object' || !okId(q.id) || ids.has(q.id) || want && !want(q.id)) continue; ids.add(q.id);
       const S = C.decInk(await z.get('ink/' + q.id), app.make).filter(s => BR.has(s.b) && s.w > 0 && s.w < 500 && s.p.length && s.p.every(v => isFinite(v) && Math.abs(v) < 1e6)), c = app.vault().clean({ ...q, objs: q.o, tapes: q.t, pics: q.g });
-      for (const o of c.pics) if (!isNote(o)) { let k = im.get(o.im); if (k === undefined) { k = ''; const n = M.imgs && M.imgs[o.im]; if (typeof n === 'string' && z.has(n)) { const f = new Blob([await z.get(n)], { type: typ(n) }), b = await createImageBitmap(f).catch(() => null); if (b) { b.close(); k = uid(); await pics.put(f, k); } } im.set(o.im, k); } o.im = k; }
+      for (const o of c.pics) if (!noFile(o)) { let k = im.get(o.im); if (k === undefined) { k = ''; const n = M.imgs && M.imgs[o.im]; if (typeof n === 'string' && z.has(n)) { const f = new Blob([await z.get(n)], { type: typ(n) }), b = await createImageBitmap(f).catch(() => null); if (b) { b.close(); k = uid(); await pics.put(f, k); } } im.set(o.im, k); } o.im = k; }
       const g = c.pics.filter(o => o.im), page = q.k === 'page', bb = Array.isArray(q.bb) && q.bb.length === 4 ? q.bb.map(v => num(v, -1e4, 1e4)) : [0, 0, PW, PH]; if (!page && !S.length && !c.objs.length && !c.tapes.length && !g.length) continue;
       const v = { id: q.id, at: num(q.at, 0, Date.now()), ink: C.encInk(S), o: c.objs, t: c.tapes, g, bb }; if (page) { Object.assign(v, { k: 'page', n: String(q.n || '').slice(0, 60), paper: c.paper, rule: c.rule }, c.layers ? { layers: c.layers.map(({ t, lock, off, ...l }) => l) } : {}, Plan.gen(q.tpl) ? { tpl: q.tpl } : {}); if (typeof q.bg === 'string' && z.has(q.bg)) { const f = new Blob([await z.get(q.bg)], { type: typ(q.bg) }), b = await createImageBitmap(f).catch(() => null); if (b) { b.close(); v.bg = f; } } }
       pend.set(v.id, v); out.push(v);

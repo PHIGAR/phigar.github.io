@@ -22,7 +22,7 @@ function makeStudy(app) {
   const doc = (c, v) => c === 'text' ? { k: v.k, t: v.t, l: v.l.map(x => ({ v: x })) } : { c: v.c };   // ฐานข้อมูลไม่รับอาเรย์ซ้อนอาเรย์ในทุกที่ จึงห่อไว้
 
   /* ---------- อ่านลายมือ ---------- */
-  const photos = p => (p.pics || []).filter(o => !isNote(o));
+  const photos = p => (p.pics || []).filter(o => !noFile(o));
   function key(p) { let h = 5381, g = 52711; const s = p.strokes.map(q => SyncCore.sig(q).k).sort().join() + (p.bg || p.bgId ? '|b' : '') + photos(p).map(o => '|' + [o.im, o.x, o.y, o.w].map(v => typeof v === 'number' ? Math.round(v) : v)).sort().join(''); for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h = Math.imul(h, 33) ^ c; g = Math.imul(g, 31) + c | 0; } return (h >>> 0).toString(36) + (g >>> 0).toString(36); }
   const empty = p => !p || !p.strokes.length && !p.bg && !p.bgId && !photos(p).length;
   async function unread(b) { const out = []; for (const id of b.pages) { const p = await app.peek(id); if (empty(p)) continue; const t = data.text.get(id); if (!t || t.k !== key(p)) out.push(id); } return out; }
