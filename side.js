@@ -85,12 +85,14 @@ function makeSide(app) {
     const c = el('canvas'), [x0, y0, x1, y1] = k.bb, W = 132, H = 96, s = Math.min((W - 14) / Math.max(1, x1 - x0), (H - 14) / Math.max(1, y1 - y0), 1.4); c.width = W * 2; c.height = H * 2; const x = c.getContext('2d'); x.scale(2, 2); x.translate(W / 2 - (x0 + x1) / 2 * s, H / 2 - (y0 + y1) / 2 * s); x.scale(s, s); app.sketch(x, { strokes: k.s, objs: k.o || [], tapes: k.t || [], pics: k.g || [], paper: 'white' }, s * 2); return c;
   }
   const unpack = async v => ({ s: v.ink ? SyncCore.decInk(v.ink, app.make) : [], o: v.o || [], t: v.t || [], g: v.g || [], bb: v.bb });
-  async function keep(c) { const v = { id: uid(), at: Date.now(), ink: SyncCore.encInk(c.s), o: c.o, t: c.t, g: c.g.map(({ u, ...o }) => o), bb: c.bb }; items.unshift(v); if (db) try { await run('items', 'readwrite', s => s.put(v)); } catch (e) { console.warn('kit', e); } toast($t('เก็บเป็นสติกเกอร์แล้ว หยิบได้จากปุ่มเพิ่ม')); }
+  async function put(v) { items = [v, ...items.filter(q => q.id !== v.id)].sort((a, b) => b.at - a.at); if (db) try { await run('items', 'readwrite', s => s.put(v)); } catch (e) { console.warn('kit', e); items = items.filter(q => q !== v); return false; } return true; }
+  async function del(id) { items = items.filter(q => q.id !== id); if (db) await run('items', 'readwrite', s => s.delete(id)).catch(e => console.warn('kit', e)); }
+  async function keep(c) { const v = { id: uid(), at: Date.now(), ink: SyncCore.encInk(c.s), o: c.o, t: c.t, g: c.g.map(({ u, ...o }) => o), bb: c.bb }; toast(await app.kit().put(v) ? $t('เก็บเป็นสติกเกอร์แล้ว หยิบได้จากปุ่มเพิ่ม') : $t('บันทึกลงเครื่องไม่สำเร็จ พื้นที่อาจเต็ม')); }
   function stickers(a) {
     app.openPop(a, async () => {
       let del = false; app.H($t('สติกเกอร์ของฉัน')); const g = el('div', 'kit'); app.pop.append(g);
-      const use = c => { app.closePop(); app.placeAt(c); }, mine = async () => { const l = []; for (const v of items) { const c = await unpack(v); if (c.g.length) await app.pics.load({ pics: c.g }); const b = el('button', del ? 'del' : ''); b.ariaLabel = del ? $t('ลบสติกเกอร์นี้') : $t('วางสติกเกอร์นี้'); b.append(mini(c)); b.onclick = async () => { if (!del) return use(c); items = items.filter(q => q !== v); if (db) await run('items', 'readwrite', s => s.delete(v.id)); mine(); }; l.push(b); } g.replaceChildren(...l); if (!l.length) g.append(el('p', '', $t('ใช้บ่วงเลือกสิ่งที่วาดไว้ แล้วกด "เก็บเป็นสติกเกอร์"'))); ed.hidden = !l.length; };
-      const ed = app.li($t('ลบสติกเกอร์'), '', s => { del = !del; s.textContent = del ? $t('แตะอันที่จะลบ') : ''; mine(); }), n = el('div', 'kit'); app.pop.insertBefore(ed, g.nextSibling); app.H($t('พร้อมใช้')); n.append(...app.starters().map(c => { const b = el('button'); b.ariaLabel = $t('วางสติกเกอร์พร้อมใช้'); b.append(mini(c)); b.onclick = () => use(c); return b; })); app.pop.append(n); await mine();
+      const use = c => { app.closePop(); app.placeAt(c); }, mine = async () => { const l = []; for (const v of items.filter(v => v.k !== 'page')) { const c = await unpack(v); if (c.g.length) await app.pics.load({ pics: c.g }); const b = el('button', del ? 'del' : ''); b.ariaLabel = del ? $t('ลบสติกเกอร์นี้') : $t('วางสติกเกอร์นี้'); b.append(mini(c)); b.onclick = async () => { if (!del) return use(c); await app.kit().drop(v.id); mine(); }; l.push(b); } g.replaceChildren(...l); if (!l.length) g.append(el('p', '', $t('ใช้บ่วงเลือกสิ่งที่วาดไว้ แล้วกด "เก็บเป็นสติกเกอร์"'))); ed.hidden = !l.length; };
+      const ed = app.li($t('ลบสติกเกอร์'), '', s => { del = !del; s.textContent = del ? $t('แตะอันที่จะลบ') : ''; mine(); }), n = el('div', 'kit'); app.pop.insertBefore(ed, g.nextSibling); app.li($t('จัดการหรือส่งให้เพื่อน'), '', () => app.kit().open()).id = 'stKit'; app.H($t('พร้อมใช้')); n.append(...app.starters().map(c => { const b = el('button'); b.ariaLabel = $t('วางสติกเกอร์พร้อมใช้'); b.append(mini(c)); b.onclick = () => use(c); return b; })); app.pop.append(n); await mine();
     });
   }
 
@@ -113,5 +115,5 @@ function makeSide(app) {
     setInterval(() => go(false), 30000); document.addEventListener('visibilitychange', () => document.hidden && go(true));
     return { can, boot, choose, allow, stop, go, S, get on() { return S.on; }, get ok() { return ok; }, get dir() { return dir; }, set dir(d) { dir = d; ok = true; } };
   })();
-  return { boot, drawCase, caseOn, open, close, pickBook, fresh, room, lay: () => { if (R) { set(R.box); lay(); } }, keep, stickers, auto, get ref() { return R; }, get items() { return items; }, pics: () => items.flatMap(v => v.g || []) };
+  return { boot, drawCase, caseOn, open, close, pickBook, fresh, room, lay: () => { if (R) { set(R.box); lay(); } }, keep, stickers, put, del, unpack, mini, auto, get ref() { return R; }, get items() { return items; }, pics: () => items.flatMap(v => v.g || []) };
 }

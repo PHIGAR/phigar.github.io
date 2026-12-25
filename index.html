@@ -128,7 +128,7 @@ function muekStop(m) { const s = document.getElementById('splash'); if (!s || s.
 addEventListener('error', e => { const t = e.target, file = t && t.tagName === 'SCRIPT'; if (!document.getElementById('splash') || !file && t !== window || /ResizeObserver|^Script error/.test(e.message || '') || /extension:/.test(e.filename || '')) return; if (file) muekStop(LANG === 'en' ? 'Some files didn’t load. Check your internet and try again. Your notebooks are still on this device.' : 'โหลดไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองใหม่ สมุดยังอยู่ในเครื่อง'); else if (!muekAgain()) muekStop(LANG === 'en' ? 'The app couldn’t open. Your notebooks are still on this device.' : 'เปิดแอพไม่สำเร็จ สมุดยังอยู่ในเครื่อง'); }, true);
 </script>
 <script src="lang.js"></script>
-<script>window.MUEK_HELP={"v": "c6f725c95b", "mail": "phipopkunsong@gmail.com", "url": "https://muek-login.phipopkunsong.workers.dev/report"}</script>
+<script>window.MUEK_HELP={"v": "131dc75afa", "mail": "phipopkunsong@gmail.com", "url": "https://muek-login.phipopkunsong.workers.dev/report"}</script>
 <script src="help.js"></script>
 <script>window.MUEK_SYNC={"id": "968744302199-dg3elbc9alht8k4hqb50lgshkpi253bv.apps.googleusercontent.com", "url": "https://muek-login.phipopkunsong.workers.dev/"}</script>
 <script src="drive.js"></script>
@@ -144,6 +144,7 @@ addEventListener('error', e => { const t = e.target, file = t && t.tagName === '
 <script src="plan.js"></script>
 <script src="hand.js"></script>
 <script src="own.js"></script>
+<script src="kit.js"></script>
 <script src="app.js"></script>
 <script src="install.js"></script>
 </body>

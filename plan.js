@@ -124,7 +124,7 @@ const Plan = (() => {
     iso: { n: $t('จุดสามมิติ'), f(K) { const { g, line } = K; g.fillStyle = line; for (let r = 0; r < 55; r++) for (let c = 0; c < 31 - r % 2; c++) { g.beginPath(); g.arc(50 + c * 30 + r % 2 * 15, 46 + r * 25.2, 2, 0, 7); g.fill(); } } },
     board: { n: $t('สตอรีบอร์ด'), f(K) { for (let i = 0; i < 6; i++) { const x = 60 + (i % 2) * 450, y = 60 + Math.floor(i / 2) * 440; K.box(x, y, 430, 242, 8, K.line, 1.8); K.T(String(i + 1), x + 6, y + 272, 18, K.dim, 600); K.ruled(x, y + 312, 430, 3, 38); } } }
   };
-  const ok = s => !!GEN[s] || !!parse(s);
+  const gen = s => typeof s === 'string' && Object.hasOwn(GEN, s), ok = s => gen(s) || !!parse(s);
 
   /* ---------- วาดและลิงก์ ---------- */
   // g ถูกย่อขยายมาแล้วให้หนึ่งหน้า = 1000 x 1414   o = { rule, dark, now, done(key) }
@@ -133,5 +133,5 @@ const Plan = (() => {
   // พื้นที่กดของหน้าแพลนเนอร์ ได้จากการวาดรอบเดียวกับที่เห็นบนกระดาษ จึงตรงกันเสมอ
   function links(s) { const q = parse(s); if (!q) return []; const k = q.y + '|' + q.ws + q.key; if (!LK.has(k)) { if (LK.size > 40) LK.clear(); LK.set(k, paint(ghost, s, { rule: [0, 0, 0] })); } return LK.get(k); }
   const today = o => { const n = new Date(); return n.getFullYear() === o.y ? dkey(at(o.y, n.getMonth(), n.getDate())) : null; };
-  return { parse, virt, pages, label, paint, links, ok, today, weeks, holiday, kinds: Object.keys(GEN).map(k => [k, GEN[k].n]), gen: s => !!GEN[s] };
+  return { parse, virt, pages, label, paint, links, ok, today, weeks, holiday, kinds: Object.keys(GEN).map(k => [k, GEN[k].n]), gen };
 })();

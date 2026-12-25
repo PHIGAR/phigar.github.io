@@ -78,12 +78,14 @@ Example for two images: [[["การสังเคราะห์ด้วย�
 
   /* ---------- PDF ---------- */
   // แต่ละหน้าเป็นภาพ JPEG เต็มหน้า A4 เขียนโครงไฟล์เอง ไม่ต้องโหลดไลบรารี
-  function pdf(jpgs, title) {
+  // at1 = ไฟล์แนบ {name, blob} ใช้กับชุดเครื่องเขียน
+  function pdf(jpgs, title, at1) {
     const W = 595.28, H = +(W * PH / PW).toFixed(2), parts = [], at = []; let n = 0; const add = s => { parts.push(s); n += typeof s === 'string' ? s.length : s.size; }, obj = (i, s, blob) => { at[i] = n; add(`${i} 0 obj\n${s}\n`); if (blob) { add('stream\n'); add(blob); add('\nendstream\n'); } add('endobj\n'); };
-    add('%PDF-1.4\n%\x7f\x7f\x7f\x7f\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, `<</Type/Pages/Count ${jpgs.length}/Kids[${jpgs.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}]>>`);
+    add('%PDF-1.4\n%\x7f\x7f\x7f\x7f\n'); const k0 = 4 + jpgs.length * 3; obj(1, `<</Type/Catalog/Pages 2 0 R${at1 ? `/Names<</EmbeddedFiles<</Names[(${at1.name}) ${k0} 0 R]>>>>` : ''}>>`); obj(2, `<</Type/Pages/Count ${jpgs.length}/Kids[${jpgs.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}]>>`);
     obj(3, `<</Title<FEFF${[...Array(title.length)].map((_, i) => title.charCodeAt(i).toString(16).padStart(4, '0')).join('')}>/Producer(Muek)>>`);
     const uri = s => (/^[\x20-\x7e]*$/.test(s) ? s : encodeURI(s)).replace(/[\\()]/g, '\\$&'), an = l => l && l.length ? `/Annots[${l.map(([x, y, w, h, to]) => `<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[${[x * W / PW, H - (y + h) * W / PW, (x + w) * W / PW, H - y * W / PW].map(v => v.toFixed(1)).join(' ')}]${typeof to === 'number' ? `/Dest[${4 + to * 3} 0 R/Fit]` : `/A<</S/URI/URI(${uri(to)})>>`}>>`).join('')}]` : '';
     jpgs.forEach((j, i) => { const k = 4 + i * 3, c = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`; obj(k, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]${an(j.links)}/Contents ${k + 1} 0 R/Resources<</XObject<</I ${k + 2} 0 R>>>>>>`); obj(k + 1, `<</Length ${c.length}>>`, new Blob([c])); obj(k + 2, `<</Type/XObject/Subtype/Image/Width ${j.w}/Height ${j.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.b.size}>>`, j.b); });
+    if (at1) { obj(k0, `<</Type/Filespec/F(${at1.name})/UF(${at1.name})/EF<</F ${k0 + 1} 0 R>>>>`); obj(k0 + 1, `<</Type/EmbeddedFile/Subtype/application#2Fzip/Length ${at1.blob.size}>>`, at1.blob); }
     const x = n; add(`xref\n0 ${at.length}\n0000000000 65535 f \n${at.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${at.length}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(parts, { type: 'application/pdf' });
   }
   return { data, boot, save, del, merge, doc, key, unread, read, type, search, snip, deck, due, answer, pdf, ready, get can() { return !!sample && !!imgs && !off; }, get off() { return off; } };

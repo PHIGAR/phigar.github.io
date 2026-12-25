@@ -1,6 +1,7 @@
 'use strict';
 /* เลเยอร์ของหน้า
    - page.layers = [{ id, n, off, lock, a }] เรียงจากล่างขึ้นบน (n ชื่อ, off ซ่อน, lock ล็อก, a ความทึบ 0.1–1 ไม่มี = 1)
+     t = รหัสแม่แบบที่เลเยอร์นี้มาจาก (kit.js)
      ไม่มีหรือว่าง = หน้าปกติชั้นเดียว ทุกอย่างทำงานเหมือนก่อนมีเลเยอร์ อาร์เรย์นี้ไม่ถูกแก้ของเดิม เปลี่ยนเมื่อไรสร้างใหม่
    - เส้น ข้อความ เทป และรูปทุกชิ้นมี z อยู่แล้ว จึงฝากเลขเลเยอร์ไว้ในนั้น: z = id × 100000 + ลำดับภายในเลเยอร์
      สลับลำดับเลเยอร์จึงไม่ต้องแก้เส้นเลย และแอพรุ่นก่อนยังอ่านหน้าได้ครบ
@@ -20,7 +21,7 @@ const Lay = (() => {
   const only = (p, r) => { const f = l => (l || []).filter(o => rank(p, o.z) === r); return { ...p, layers: undefined, strokes: f(p.strokes), objs: f(p.objs), tapes: f(p.tapes), pics: f(p.pics) }; };
   // รับจากอีกเครื่องหรือไฟล์สำรอง เก็บเฉพาะค่าที่รู้จัก
   function clean(v) {
-    const ids = new Set(), out = []; for (const l of Array.isArray(v) ? v : []) { if (!l || typeof l !== 'object' || !Number.isInteger(l.id) || l.id < 0 || l.id > 1e6 || ids.has(l.id) || out.length > 11) continue; ids.add(l.id); const a = lim(+l.a || 1, .1, 1); out.push({ id: l.id, ...(l.n ? { n: String(l.n).slice(0, 40) } : {}), ...(l.off ? { off: 1 } : {}), ...(l.lock ? { lock: 1 } : {}), ...(a < 1 ? { a } : {}) }); } return out;
+    const ids = new Set(), out = []; for (const l of Array.isArray(v) ? v : []) { if (!l || typeof l !== 'object' || !Number.isInteger(l.id) || l.id < 0 || l.id > 1e6 || ids.has(l.id) || out.length > 11) continue; ids.add(l.id); const a = lim(+l.a || 1, .1, 1); out.push({ id: l.id, ...(l.n ? { n: String(l.n).slice(0, 40) } : {}), ...(l.off ? { off: 1 } : {}), ...(l.lock ? { lock: 1 } : {}), ...(typeof l.t === 'string' && /^[\w-]{4,60}$/.test(l.t) ? { t: l.t } : {}), ...(a < 1 ? { a } : {}) }); } return out;
   }
   // วาดของกลุ่มหนึ่งให้จางพร้อมกันทั้งกลุ่ม ไม่ใช่จางทีละชิ้น
   function fade(g, a, body) {

@@ -93,6 +93,11 @@ function makeOwn(app) {
   // แตะปุ่มปากกาของฉัน: ยังไม่มีก็สร้างเลย มีแล้วหยิบอันล่าสุด แตะซ้ำเพื่อเปิดรายการ
   function tap(b, reading) { if (!pens().length) return edit(); if (!T.mine.pid) load(pens()[0].id); if (app.tool() === T.mine && !reading) menu(b); else app.setTool('mine'); }
 
+  // ชุดเครื่องเขียน (kit.js): ปากกาจากไฟล์ของคนอื่น อ่านเฉพาะที่ใช้ได้ เติมเฉพาะที่ยังไม่มี
+  const readPens = m => m && typeof m === 'object' ? Object.keys(m).slice(0, 200).map(id => ({ id, P: /^[\w]{4,40}$/.test(id) ? K.clean(m[id]) : null })).filter(q => q.P) : [];
+  function addPens(l) { let n = 0; for (const q of l) if (!sget('p_' + q.id)) { sset('p_' + q.id, J(q.P)); n++; } if (n) merged(); return n; }
+  function remove(id) { sset('p_' + id, null); if (prefs.mine) delete prefs.mine[id]; merged(); }
+
   /* ---------- ฟอนต์ ---------- */
   const LIB = [['Sarabun', $t('ทางการ')], ['Prompt', $t('ทันสมัย')], ['Kanit', $t('หนาแน่น')], ['Mitr', $t('โค้งมน')], ['Mali', $t('ลายมือเด็ก')], ['Itim', $t('ลายมือกลม')], ['Sriracha', $t('ปากกาเมจิก')], ['Charm', $t('อ่อนช้อย')], ['Charmonman', $t('ลายมือหวัด')], ['Srisakdi', $t('หัวโบราณ')], ['Chonburi', $t('พาดหัว')], ['Pattaya', $t('ป้ายสนุก')]];
   const FX = /^(g:[A-Za-z0-9 ]{2,40}|u:[0-9a-f]{20})$/, okF = f => typeof f === 'string' && FX.test(f) ? f : '', state = new Map(), files = new Map(); let db = null, ready = Promise.resolve();
@@ -147,5 +152,5 @@ function makeOwn(app) {
     async pack(F, all) { const o = { fonts: {}, pens: {} }, b = []; for (const f of all ? mineF().map(q => 'u:' + q.id) : [...F].filter(f => f[0] === 'u')) { const id = f.slice(2), d = await file(id); if (!d) continue; o.fonts[id] = (info(id) || {}).n || $t('ฟอนต์ของฉัน'); b.push([`font/${id}`, d]); } if (all) for (const q of pens()) o.pens[q.id] = q.P; return { o, b }; },
     async open(M, read) { if (M.fonts && typeof M.fonts === 'object') for (const id of Object.keys(M.fonts).slice(0, 60)) if (/^[0-9a-f]{20}$/.test(id) && !(sget('t_' + id) && files.has(id))) try { const a = await read('font/' + id); if (await hash(a) !== id) continue; await new FontFace('test' + id, a).load(); await store(id, new Blob([a])); state.delete('u:' + id); sset('t_' + id, J({ n: String(M.fonts[id]).slice(0, 40) })); } catch (e) { console.warn('font', e); } if (M.pens && typeof M.pens === 'object') for (const id of Object.keys(M.pens).slice(0, 200)) { const P = /^[\w]{4,40}$/.test(id) && !sget('p_' + id) && K.clean(M.pens[id]); if (P) sset('p_' + id, J(P)); } merged(); }
   };
-  return { boot, tap, use, edit, menu, pen, pens, name, load, merged, css, okF, label, fam, get, wait, fonts, took, addFont, sync, vault, get editing() { return ed; } };
+  return { boot, tap, use, edit, menu, pen, pens, name, load, merged, css, okF, label, fam, get, wait, sketch, readPens, addPens, remove, fonts, took, addFont, sync, vault, get editing() { return ed; } };
 }

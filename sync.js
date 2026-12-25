@@ -186,7 +186,7 @@ function makeSync(app) {
     for (const u of drop) { alive(); try { await assets.delete(u); } catch (e) { console.warn('sync font', e && e.code); } delete list('dropF')[u]; app.savePrefs(); }
     for (const q of l) { alive(); const b = await q.get(); if (!b) continue; try { O.sent(q.id, (await lim(assets.upload(b, { type: b.type || 'font/ttf' }), 120000)).id); } catch (e) { console.warn('sync font', e && e.code); O.skip(q.id); } }
   }
-  let fonting = false; async function fontDown() { const O = app.own && app.own(); if (!O || fonting) return; fonting = true; try { for (const q of await O.down()) await O.got(q.id, await app.getBlob(q.u)); } catch (e) { console.warn('sync font', e && (e.code || e.message)); } finally { fonting = false; } }
+  let fonting = false; async function fontDown() { const O = app.own && app.own(); if (!O || fonting) return; fonting = true; try { for (const q of await O.down()) try { await O.got(q.id, await app.getBlob(q.u)); } catch (e) { console.warn('sync item', q.id, e && (e.code || e.message)); if (navigator.onLine === false) break; } } catch (e) { console.warn('sync font', e && (e.code || e.message)); } finally { fonting = false; } }
   function kick(ms) {
     if (!db || !remote || prefs.nosync || ['other', 'none', 'off', 'login'].includes(S.state)) return; ms = ms ?? (X ? Math.max(1800, sent + (big ? 15000 : 9000) - Date.now()) : big ? 6000 : 900);   // Drive: ส่งไวเมื่อเพิ่งเริ่มเขียน เขียนต่อเนื่องส่งทุก 9 วินาที
     const at = Date.now() + ms; if (timer && due <= at) return; clearTimeout(timer); due = at; timer = setTimeout(() => { timer = 0; run(); }, ms);
@@ -241,7 +241,8 @@ function makeSync(app) {
       delete b.sample; C.capBook(b, Date.now()); if (C.J(C.encBook(b)) === C.J(r)) continue; if (app.isOpenBook(b)) await app.idle(true); C.capBook(b, Date.now()); const m = C.mergeBook(b, r); await app.bookMerged(b, m.gone);
     }
     if (had) await app.dropSamples(); first = false; prefs.synced = 1; app.savePrefs();
-    await fontUp(); await shelfPass(); fontDown(); await heal(books().filter(b => !b.sample)); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k] && !C.virt(k); if (dl || ul) jobs.push([b, k, dl, ul]); } }
+    await shelfPass(); await fontUp(); await shelfPass(); fontDown();   // คำสั่งลบต้องไปถึงก่อนตัวไฟล์หาย ไม่อย่างนั้นอีกเครื่องจะนึกว่าไฟล์ตกหล่นแล้วส่งกลับมา
+    await heal(books().filter(b => !b.sample)); const l = books().filter(b => !b.sample).sort((a, b) => app.isOpenBook(b) - app.isOpenBook(a) || b.at - a.at), jobs = []; for (const b of l) { C.capBook(b, Date.now()); const pr = b.sy.pr; for (const k of [...b.pages].sort((x, y) => app.isOpenId(y) - app.isOpenId(x))) { const dl = pr[k] && pr[k][1] !== b.got[k], ul = b.up[k] || !pr[k] && !C.virt(k); if (dl || ul) jobs.push([b, k, dl, ul]); } }
     let left = jobs.length; if (left) set('busy', left); if (jobs.some(j => j[3])) sent = Date.now();
     for (const b of l) {
       await pool(jobs.filter(j => j[0] === b), POOL, async ([, k, dl, ul]) => { alive(); if (!b.pages.includes(k)) { left--; return; } if (dl) await pull(b, k); if (b.up[k] || (ul && !b.sy.pr[k])) await push(b, k); set('busy', --left); });
