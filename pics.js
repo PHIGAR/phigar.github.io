@@ -3,6 +3,7 @@
    - บนหน้าเก็บแค่ตำแหน่ง {id, im, x, y, w, h, a, st, z, u} โดย x y คือจุดกึ่งกลาง ตัวไฟล์รูปอยู่ในฐานข้อมูล muek-pics
    - ทุกอย่างบนหน้ามีชั้น z: รูปที่มี ov ปิดหมึก ข้อความ และเทปที่ชั้นต่ำกว่า สิ่งที่เขียนหลังแปะจะได้ชั้นเท่ากับรูปบนสุดจึงอยู่บนรูป
      รูปที่แปะก่อนมีระบบนี้ไม่มี ov หมึกทุกเส้นจึงยังอยู่บนรูปเหมือนเดิม
+   - หน้าที่มีหลายเลเยอร์ (layers.js) เลขเลเยอร์อยู่ใน z ด้วย ที่นี่จึงเทียบลำดับผ่าน Lay.eff เสมอ
    - im ที่ขึ้นต้นด้วย n คือกระดาษโน้ตที่วาดเอง ไม่มีไฟล์ */
 const NOTES = ['#ffe97a', '#ffc4d6', '#bfe6ff', '#c9efc0', 'scrap'], FRAMES = [$t('เรียบ'), $t('โพลารอยด์'), $t('ติดเทป'), $t('สติกเกอร์'), $t('ขอบฉีก')];
 const isNote = o => /^n\d$/.test(o.im);
@@ -52,36 +53,51 @@ function makePics(app) {
     else if (o.st === 4) { sh(8, 3, .32); g.fillStyle = '#fff'; g.fill(rough(o.id + 'b', w, h, 5)); flat(); g.save(); g.clip(rough(o.id, w, h, 0)); img(); g.restore(); }
     else img(); g.restore();
   }
-  const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = l => [...l].sort((a, b) => (a.z || 0) - (b.z || 0) || (a.id < b.id ? -1 : 1));
-  function all(g, p, K, skip) { for (const o of order(p.pics || [])) if (!skip || !skip.has(o)) draw(g, o, K); }
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = (l, p = app.page()) => [...l].sort((a, b) => Lay.eff(p, a.z) - Lay.eff(p, b.z) || (a.id < b.id ? -1 : 1));
+  // tx = ข้อความพิมพ์ที่มีหมึกจากเลเยอร์บนทับอยู่ วาดลงพื้นหลังแทนการลอยอยู่บนสุด หมึกจึงทับมันได้จริง
+  function all(g, p, K, skip, tx) {
+    const l = order(p.pics || [], p).filter(o => !skip || !skip.has(o)); if (!Lay.has(p)) { for (const o of l) draw(g, o, K); return; }
+    p.layers.forEach((y, r) => { const at = o => Lay.rank(p, o.z) === r, a = l.filter(at), t = [...tx || []].filter(at); if (y.off || !a.length && !t.length) return; Lay.fade(g, Lay.alpha(y), q => { for (const o of a) draw(q, o, K); for (const o of t) app.text(q, o, p); }); });
+  }
   // พื้นหลังของหน้า: PDF ถ้ามี แล้ววางรูปทับ
-  function compose(p, skip, bare) {   // bare = ไม่เอาลายของแม่แบบ
-    const l = (p.pics || []).filter(o => !skip || !skip.has(o)), t = !bare && !p.bmp && app.tpl && app.tpl(p); if (!l.length && !t) return p.bmp || null;
-    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); if (t) t(g); all(g, p, K, skip); return c;
+  function compose(p, skip, bare, tx) {   // bare = ไม่เอาลายของแม่แบบ
+    const l = (p.pics || []).filter(o => !skip || !skip.has(o)), t = !bare && !p.bmp && app.tpl && app.tpl(p); if (!l.length && !t && !(tx && tx.size)) return p.bmp || null;
+    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); if (t) t(g); all(g, p, K, skip, tx); return c;
   }
   /* ---------- ชั้น ---------- */
   const solid = o => isNote(o) || o.st === 1 || o.st === 2 || o.st !== 3 && !clear.has(o.im);
-  const covers = (p, skip) => order((p.pics || []).filter(o => o.ov && !(skip && skip.has(o))));
+  // รูปในเลเยอร์บนปิดเลเยอร์ล่างเสมอ แม้เป็นรูปรุ่นเก่าที่ไม่มี ov (แต่หมึกในเลเยอร์เดียวกันยังอยู่บนมันเหมือนเดิม)
+  const cz = (p, o) => o.ov || !Lay.has(p) ? o.z || 0 : Math.min(o.z || 0, Lay.z(Lay.slot(o.z), 0));
+  const covers = (p, skip) => { const l = (p.pics || []).filter(o => (o.ov || Lay.rank(p, o.z)) && Lay.seen(p, o.z) && !(skip && skip.has(o))); return Lay.has(p) ? l.sort((a, b) => Lay.eff(p, cz(p, a)) - Lay.eff(p, cz(p, b)) || (a.id < b.id ? -1 : 1)) : order(l, p); };
   // แผนที่ปิดหมึกสำหรับ GPU: ชิ้นที่ n จากล่างวาดด้วยความสว่าง n
   function coverMap(p, skip) {
     const l = covers(p, skip); if (!l.length) return null; const K = 1.5, c = document.createElement('canvas'); c.width = PW * K; c.height = PH * K; const g = c.getContext('2d', { alpha: false }); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.scale(K, K);
-    l.forEach((o, i) => { const v = Math.min(64, i + 1), [a, b, d, e] = pad(o), m = 8, W = o.w + a + d + m * 2, H = o.h + b + e + m * 2, k = Math.min(K, 1600 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.ceil(W * k); t.height = Math.ceil(H * k); const q = t.getContext('2d'); q.scale(k, k); draw(q, { ...o, x: o.w / 2 + a + m, y: o.h / 2 + b + m, a: 0 }, k, true); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = `rgb(${v},${v},${v})`; q.fillRect(0, 0, t.width, t.height); g.save(); g.translate(o.x, o.y); g.rotate(o.a); g.drawImage(t, -o.w / 2 - a - m, -o.h / 2 - b - m, W, H); g.restore(); });
-    return { c, z: l.map(o => o.z || 0) };
+    const R = l.map(o => Lay.rank(p, o.z)), al = l.map(o => Lay.alpha(Lay.at(p, o.z))), dim = al.some(a => a < 1);
+    l.forEach((o, i) => { const v = Math.min(64, i + 1), [a, b, d, e] = pad(o), m = 8, W = o.w + a + d + m * 2, H = o.h + b + e + m * 2, k = Math.min(K, 1600 / Math.max(W, H)), t = document.createElement('canvas'); t.width = Math.ceil(W * k); t.height = Math.ceil(H * k); const q = t.getContext('2d'); q.scale(k, k); draw(q, { ...o, x: o.w / 2 + a + m, y: o.h / 2 + b + m, a: 0 }, k, true); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in';
+      const put = (c, op) => { q.fillStyle = c; q.fillRect(0, 0, t.width, t.height); g.save(); if (op) g.globalCompositeOperation = op; g.translate(o.x, o.y); g.rotate(o.a); g.drawImage(t, -o.w / 2 - a - m, -o.h / 2 - b - m, W, H); g.restore(); };
+      if (al[i] < 1) { put('rgb(0,0,255)', 'multiply'); put(`rgb(${v},${Math.round(al[i] * 255)},0)`, 'lighter'); } else put(`rgb(${v},${v},${v})`); });   // รูปจาง: จำชิ้นทึบที่อยู่ข้างใต้ไว้ในช่องน้ำเงิน
+    return { c, z: l.map(o => Lay.gz(p, cz(p, o))), ...(dim ? { f: [...new Set(R.filter((_, i) => al[i] < 1))], n: p.layers.map((_, r) => R.filter(q => q <= r).length) } : {}) };
   }
   // ภาพรวมของรูปที่กำลังยกลาก
   function liftMap(l) {
     const C = l.flatMap(corners), e = 40, x0 = Math.min(...C.map(p => p[0])) - e, y0 = Math.min(...C.map(p => p[1])) - e, W = Math.max(...C.map(p => p[0])) + e - x0, H = Math.max(...C.map(p => p[1])) + e - y0, K = Math.min(2, 2048 / Math.max(W, H)), c = document.createElement('canvas'); c.width = Math.ceil(W * K); c.height = Math.ceil(H * K);
-    const g = c.getContext('2d'); g.scale(K, K); g.translate(-x0, -y0); for (const o of order(l)) draw(g, o, K); return { c, box: [x0, y0, W, H] };
+    const g = c.getContext('2d'); g.scale(K, K); g.translate(-x0, -y0); const p = app.page(); if (!Lay.has(p)) for (const o of order(l)) draw(g, o, K); else p.layers.forEach((y, r) => { const a = order(l).filter(o => Lay.rank(p, o.z) === r); if (a.length && !y.off) Lay.fade(g, Lay.alpha(y), q => { for (const o of a) draw(q, o, K); }); }); return { c, box: [x0, y0, W, H] };
+  }
+  // รูปและข้อความในเลเยอร์ที่สูงกว่าเลเยอร์ r ต้องอยู่บนสิ่งที่กำลังลากในเลเยอร์นั้น
+  function above(p, r, skip, tx) {
+    if (!Lay.has(p)) return null; const up = o => Lay.rank(p, o.z) > r && Lay.seen(p, o.z); if (!(p.pics || []).some(o => up(o) && !skip.has(o)) && ![...tx || []].some(up)) return null;
+    const K = 1.5, c = document.createElement('canvas'); c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); g.scale(K, K); all(g, { ...p, layers: p.layers.map((y, i) => i > r ? y : { ...y, off: 1 }) }, K, skip, tx); return c;
   }
   // ชั้นบนสุดที่ปิดจุดนี้ และจุดนี้ของสิ่งที่อยู่ชั้น z ถูกปิดหรือไม่
-  const coverAt = (p, x, y) => { let z = -1; for (const o of p.pics || []) if (o.ov && (o.z || 0) > z && hit(o, x, y)) z = o.z || 0; return z; }, hidden = (p, x, y, z) => coverAt(p, x, y) > (z || 0);
+  // f = คิดเฉพาะรูปที่ผ่านตัวกรอง (เลเยอร์ที่กำลังเขียน)  ค่าที่คืนเป็นลำดับจริงตาม Lay.eff
+  const coverAt = (p, x, y, f) => { let z = -1; for (const o of p.pics || []) if (o.ov && (!f || f(o)) && Lay.eff(p, o.z) > z && hit(o, x, y)) z = Lay.eff(p, o.z); return z; }, hidden = (p, x, y, z, f) => coverAt(p, x, y, f) > Lay.eff(p, z);
   // ช่องที่ต้องเจาะออกจากข้อความหรือเทปชั้น z
-  const holes = (p, z, skip) => covers(p, skip).filter(o => (o.z || 0) > (z || 0) && solid(o)).map(corners);
+  const holes = (p, z, skip) => covers(p, skip).filter(o => Lay.eff(p, cz(p, o)) > Lay.eff(p, z) && solid(o) && Lay.alpha(Lay.at(p, o.z)) === 1).map(corners);
   // วาดเรียงชั้นบนผืนภาพธรรมดา ใช้กับภาพย่อ: ink(ต่ำสุด, สูงสุด) วาดสิ่งที่ชั้นอยู่ในช่วงนั้น
-  function layers(g, p, K, ink) { let z = -1; for (const o of order(p.pics || [])) { if (o.ov) { ink(z, o.z || 0); z = Math.max(z, o.z || 0); } draw(g, o, K); } ink(z, 1e9); }
+  function layers(g, p, K, ink) { let z = -1; for (const o of order(p.pics || [], p)) { if (o.ov) { ink(z, o.z || 0); z = Math.max(z, o.z || 0); } draw(g, o, K); } ink(z, Infinity); }
 
   return {
-    boot, add, load, compose, all, corners, hit, order, solid, covers, coverMap, liftMap, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
+    boot, add, load, compose, all, corners, hit, order, solid, covers, coverMap, liftMap, above, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
     // ซิงก์: หาที่อยู่ของรูปที่ส่งขึ้นไปแล้ว หรือส่งขึ้นไปตอนนี้
     own: async im => !!((await rec(im)) || {}).b,
     async upload(o, up, gone) { const v = await rec(o.im); if (!v) return null; if (!v.u || (gone && gone(v.u))) { v.u = await up(v.b); await save(v); } return v.u; },

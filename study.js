@@ -72,7 +72,7 @@ Example for two images: [[["การสังเคราะห์ด้วย�
 
   /* ---------- ทบทวนจากเทป ---------- */
   const DAY = 864e5, GAP = [0, 1, 3, 7, 16, 35];
-  async function deck(b) { const out = [], c = (data.cards.get(b.id) || { c: {} }).c; for (const [i, id] of b.pages.entries()) { const p = await app.peek(id); for (const t of p ? p.tapes : []) if (t.id) out.push({ i, id, t, st: c[t.id] || [0, 0, 0] }); } return out; }
+  async function deck(b) { const out = [], c = (data.cards.get(b.id) || { c: {} }).c; for (const [i, id] of b.pages.entries()) { const p = await app.peek(id); for (const t of p ? p.tapes : []) if (t.id && Lay.seen(p, t.z)) out.push({ i, id, t, st: c[t.id] || [0, 0, 0] }); } return out; }
   const due = l => l.filter(x => x.st[1] <= Date.now());
   async function answer(b, x, ok) { const v = data.cards.get(b.id) || { id: b.id, c: {} }, now = Date.now(), n = ok ? Math.min(GAP.length - 1, x.st[0] + 1) : 0, d = new Date(now); d.setHours(4, 0, 0, 0); x.st = v.c[x.t.id] = [n, ok ? Math.max(now + 36e5, +d + GAP[n] * DAY) : now, now]; v.up = 1; await save('cards', v); app.kick(); }
 

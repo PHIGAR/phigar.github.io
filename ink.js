@@ -29,10 +29,11 @@ const FS_HEAD = `#version 300 es
 precision highp float; precision highp int;
 flat in vec3 a; flat in vec3 b; flat in vec2 d; flat in vec3 c; flat in int ty; flat in vec2 e; in vec2 p;
 uniform vec3 uView; uniform float uDpr; uniform sampler2D uPaper; uniform float uNow;
-flat in float rk; flat in float zz; uniform sampler2D uCov,uLft; uniform vec4 uLm,uLb; uniform int uCn; uniform float uLz;
+flat in float rk; flat in float zz; uniform sampler2D uCov,uLft; uniform vec4 uLm,uLb; uniform int uCn; uniform float uLz; uniform float uCt,uOp;
 // เส้นที่อยู่ใต้โน้ตหรือรูปจะไม่ถูกวาดตรงนั้น: uCov = ชั้นบนสุดที่ปิดอยู่ , uLft = สิ่งที่กำลังยกลาก
+// เมื่อมีรูปในเลเยอร์ที่ทำให้จาง uCov มีสามช่อง: r ชิ้นบนสุด g ความทึบของมัน b ชิ้นทึบบนสุด  uCt = จำนวนชิ้นที่อยู่ไม่เกินเลเยอร์ของเส้น
 bool under(){
-  if(uCn>0 && texture(uCov,p/vec2(1000.,1414.)).r*255.>rk+.5) return true;
+  if(uCn>0){ vec3 m=texture(uCov,p/vec2(1000.,1414.)).rgb*255.; if((m.r>rk+.5 && m.r<uCt+.5) || (uCt<63.5 && m.b>rk+.5)) return true; }
   if(uLz>=0. && zz<uLz){ vec2 q=(vec2(uLm.x*p.x+uLm.y*p.y,uLm.x*p.y-uLm.y*p.x)+uLm.zw-uLb.xy)/uLb.zw; if(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.&&textureLod(uLft,q,0.).a>.5) return true; }
   return false;
 }
@@ -63,7 +64,8 @@ const FS_HL = FS_HEAD + `
 out vec4 o;
 void main(){ if(under()) discard; float D=sdf(); float al=clamp(.5-D*uView.z*uDpr,0.,1.);
   float g=texture(uPaper,p/97.).b; al*=.9+.2*(g-.5)+.1*smoothstep(-2.2,0.,D);
-  o=vec4((1.-c)*al*.86,al); }`;
+  if(uCn>0 && uCt<63.5){ vec3 m=texture(uCov,p/vec2(1000.,1414.)).rgb*255.; if(m.r>max(uCt,rk)+.5) al*=1.-m.g/255.; }
+  o=vec4((1.-c)*al*.86,al)*uOp; }`;
 
 const FS_WET = FS_HEAD + `
 out vec4 o;
@@ -71,6 +73,15 @@ void main(){ if(under()) discard; float D=sdf(); if(D>0.) discard;
   float dry = ty==1?8.:ty==4?10.:ty==0?2.5:(ty==5||ty==7)?4.:.001;
   float w=clamp(1.-(uNow-e.y)/dry,0.,1.); w*=w; float q=1.+D/max(R,.01);
   o=vec4(sqrt(max(0.,1.-q*q))*w,w,0.,1.); }`;
+
+// วางเลเยอร์ที่จาง หรือที่มีรูปจางทับอยู่ ลงบนเลเยอร์ข้างล่างทีเดียวทั้งแผ่น
+const FS_FADE = `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) out vec4 oC; layout(location=1) out vec4 oM;
+uniform sampler2D uA,uB,uCov; uniform vec3 uView; uniform vec2 uRes; uniform float uDpr,uOp,uCt; uniform int uCn;
+void main(){ ivec2 q=ivec2(gl_FragCoord.xy); vec4 c=texelFetch(uA,q,0); if(c.a<.002) discard; float f=uOp;
+  if(uCn>0 && uCt<63.5){ vec2 p=(vec2(gl_FragCoord.x,uRes.y-gl_FragCoord.y)/uDpr-uView.xy)/uView.z; vec3 m=texture(uCov,p/vec2(1000.,1414.)).rgb*255.; if(m.r>uCt+.5) f*=1.-m.g/255.; }
+  oC=c*f; oM=texelFetch(uB,q,0)*f; }`;
 
 const VS_FULL = `#version 300 es
 void main(){ vec2 v=vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.; gl_Position=vec4(v,0,1); }`;
@@ -85,7 +96,12 @@ const vec2 P=vec2(${PW}.,${PH}.);
 float box(vec2 q,vec2 h,float r){ q=abs(q)-h+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
 float ln(float x,float sp,float w,float px){ float v=abs(fract(x/sp-.5)-.5)*sp; return clamp((w-v)/px+.5,0.,1.); }
+#ifdef LAY
+uniform sampler2D uAInk,uAMat,uOver; uniform float uLa;
+float inkA(vec2 uv,vec2 iv){ float l=texture(uLInk,uv).a*uLa, u=texture(uAInk,iv).a; l+=texture(uInk,iv).a*(1.-l); return u+l*(1.-u); }
+#else
 float inkA(vec2 uv,vec2 iv){ float l=texture(uLInk,uv).a; return l+texture(uInk,iv).a*(1.-l); }
+#endif
 void main(){
   vec2 fc=gl_FragCoord.xy, uv=fc/uRes, sc=vec2(fc.x,uRes.y-fc.y)/uDpr, p=(sc-uView.xy)/uView.z;
   float px=1./(uView.z*uDpr);
@@ -125,14 +141,24 @@ void main(){
       r=max(r,clamp((.9-abs(p.x-280.))/px+.5,0.,1.)*step(p.y,1170.)); r=max(r,clamp((.9-abs(p.y-1174.))/px+.5,0.,1.)); }
     c=mix(c,uRuleCol,r*.62);
     if(uHasBg>1.5){ vec4 g=texture(uBg,p/P); c=c*(1.-g.a)+g.rgb*(1.+((t.b-.5)*.05+(t2.b-.5)*.035)*uRough); } else if(uHasBg>.5) c*=texture(uBg,p/P).rgb;
-    if(uLz>=0.){ vec2 q=(vec2(uLm.x*p.x+uLm.y*p.y,uLm.x*p.y-uLm.y*p.x)+uLm.zw-uLb.xy)/uLb.zw; if(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.){ vec4 g=textureLod(uLft,q,0.); c=c*(1.-g.a)+g.rgb; } }
+    if(uLz>=0.){ vec2 q=(vec2(uLm.x*p.x+uLm.y*p.y,uLm.x*p.y-uLm.y*p.x)+uLm.zw-uLb.xy)/uLb.zw; if(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.){ vec4 g=textureLod(uLft,q,0.);
+#ifdef LAY
+      vec4 o=textureLod(uOver,p/P,0.); g.rgb=g.rgb*(1.-o.a)+o.rgb*g.a;   // รูปในเลเยอร์ที่สูงกว่ายังอยู่บนสิ่งที่กำลังลาก
+#endif
+      c=c*(1.-g.a)+g.rgb; } }
     vec4 h=texture(uHl,iv)*ok;
     c=mix(c*(1.-h.rgb),c+max(vec3(0),h.a*.86-h.rgb)*.5,uDark*(1.-smoothstep(.3,.6,dot(c,vec3(.3,.59,.11)))));   // บนกระดาษดำไฮไลต์เรืองแสง แต่บนรูปสว่างยังเป็นสีโปร่งตามปกติ
     float shade=(1.+dot(pn,l.xy)*.34*uRough)*(.80+.27*at);
     c*=shade*tint;
     vec4 LC=texture(uLInk,uv), LM=texture(uLMat,uv);
+#ifdef LAY
+    LC*=uLa; LM*=uLa;
+#endif
     vec4 C=LC+texture(uInk,iv)*ok*(1.-LC.a), M=LM+texture(uMat,iv)*ok*(1.-LM.a);
     vec4 W=texture(uWet,uv);
+#ifdef LAY
+    vec4 AC=texture(uAInk,iv)*ok, AM=texture(uAMat,iv)*ok; C=AC+C*(1.-AC.a); M=AM+M*(1.-AM.a); W*=(1.-AC.a)*uLa;
+#endif
     if(C.a>.002){
       vec3 ink=C.rgb/C.a; float ma=max(M.a,.001), den=clamp(M.g/ma,0.,1.), mt=M.r/ma, a=C.a*den;
       vec3 ic=ink*(.86+.2*at)*tint*(1.+(t2.b-.5)*.22);
@@ -201,7 +227,7 @@ class InkEngine {
     this.view = { x: 0, y: 0, s: 1 }; this.dpr = 1; this.w = this.h = 1;
     this.lamp = [120, -60, 520]; this.tint = [1, 1, 1]; this.bright = 1; this.desk = [.29, .07, .12];
     this.paper = {}; this.flat = 1; this.gesture = false; this.viewDirty = false; this.drawn = { ...this.view }; this.more = 0; this.live = null; this.limit = null;
-    this.makePaper(); this.bg = this.tex1(255, 255, 255); this.hasBg = 0; this.cz = []; this.covT = null; this.lift = null;
+    this.makePaper(); this.bg = this.tex1(255, 255, 255); this.hasBg = 0; this.cz = []; this.covT = null; this.lift = null; this.lay = null; this.grp = null; this.la = 1; this.cf = []; this.tex0 = this.tex1(0, 0, 0, 0);
   }
   prog(v, f) {
     const gl = this.gl, p = gl.createProgram();
@@ -215,7 +241,7 @@ class InkEngine {
     return { p, u };
   }
   buf() { return { b: this.gl.createBuffer(), cap: 0, n: 0 }; }
-  tex1(r, g, b) { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, 255])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; }
+  tex1(r, g, b, a = 255) { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([r, g, b, a])); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); return t; }
 
   // พื้นผิวกระดาษแบบต่อขอบได้: ความสูง, ทิศผิว และเส้นใย
   makePaper() {
@@ -260,9 +286,13 @@ class InkEngine {
   }
   plain(src, fmt, inf, pre) { const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, pre); gl.texImage2D(gl.TEXTURE_2D, 0, inf, fmt, gl.UNSIGNED_BYTE, src); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); return t; }
   // แผนที่ว่าตรงไหนของหน้ามีอะไรปิดหมึกอยู่ m = { c: ผืนภาพที่ค่าความสว่างคือลำดับชั้น, z: ชั้นของแต่ละชิ้นเรียงจากล่างขึ้นบน }
-  setCovers(m) { const gl = this.gl; if (this.covT) gl.deleteTexture(this.covT); this.covT = null; this.cz = []; if (m) { this.covT = this.plain(m.c, gl.RED, gl.R8, false); this.cz = m.z.slice(0, 64); } this.dirty = true; }
+  // f = เลเยอร์ที่จางและมีรูปปิดอยู่ , n[r] = จำนวนชิ้นที่อยู่ไม่เกินเลเยอร์ r
+  setCovers(m) { const gl = this.gl; if (this.covT) gl.deleteTexture(this.covT); this.covT = null; this.cz = []; this.cf = m && m.f || []; if (m) { const w = this.cf.length; this.covT = this.plain(m.c, w ? gl.RGBA : gl.RED, w ? gl.RGBA8 : gl.R8, false); this.cz = m.z.slice(0, 64); this.cq = m.n; } this.dirty = true; }
+  ct(r) { return this.cf.length ? this.cq[r] : 64; }
+  faint(r) { return this.cf.some(q => q > r); }
   // สิ่งที่ถูกยกขึ้นมาลาก วาดเป็นชั้นเดียวแล้วเลื่อนตามนิ้วบน GPU  box = [x, y, w, h] ในหน่วยหน้ากระดาษ
-  setLift(c, box, z) { if (this.lift) this.gl.deleteTexture(this.lift.t); this.lift = c ? { t: this.plain(c, this.gl.RGBA, this.gl.RGBA8, true), box, z, m: [1, 0, 0, 0] } : null; this.dirty = true; }
+  // over = รูปและข้อความของเลเยอร์ที่สูงกว่า (ทั้งหน้า)
+  setLift(c, box, z, over) { const gl = this.gl, f = c => this.plain(c, gl.RGBA, gl.RGBA8, true); if (this.lift) { gl.deleteTexture(this.lift.t); if (this.lift.o) gl.deleteTexture(this.lift.o); } this.lift = c ? { t: f(c), o: over ? f(over) : null, box, z, m: [1, 0, 0, 0] } : null; this.dirty = true; }
   liftUni(u) { const gl = this.gl, L = this.lift; gl.uniform1f(u.uLz, L ? L.z : -1); if (L) { gl.uniform4fv(u.uLm, L.m); gl.uniform4fv(u.uLb, L.box); } }
   fbo(w, h, n) {
     const gl = this.gl, f = gl.createFramebuffer(), t = []; gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -274,7 +304,7 @@ class InkEngine {
     gl.drawBuffers(t.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); return { f, t, w, h };
   }
   free(o) { if (o) { o.t.forEach(t => this.gl.deleteTexture(t)); this.gl.deleteFramebuffer(o.f); } }
-  alloc(w, h) { for (const k of ['F', 'V', 'Hl', 'W']) this.free(this[k]); this.F = this.fbo(w, h, 2); this.V = this.fbo(w, h, 2); this.Hl = this.fbo(w, h, 1); this.W = this.fbo(Math.ceil(w / 1.5), Math.ceil(h / 1.5), 1); this.rw = w; this.rh = h; }
+  alloc(w, h) { for (const k of ['F', 'V', 'Hl', 'W', 'U']) this.free(this[k]); this.U = null; this.F = this.fbo(w, h, 2); this.V = this.fbo(w, h, 2); this.Hl = this.fbo(w, h, 1); this.W = this.fbo(Math.ceil(w / 1.5), Math.ceil(h / 1.5), 1); this.rw = w; this.rh = h; }
   resize(cw, ch, dpr) {
     const w = Math.max(1, Math.round(cw * dpr)), h = Math.max(1, Math.round(ch * dpr));
     this.w = cw; this.h = ch; if (w === this.rw && h === this.rh) return; this.dpr = dpr;
@@ -282,14 +312,14 @@ class InkEngine {
   }
 
   // แปลงเส้นเป็นข้อมูล GPU แล้วจำไว้ ไม่ต้องคำนวณซ้ำ
-  static pack(s, from = 0) {
+  static pack(s, from = 0, z = s.z || 0) {
     const p = s.p, n = p.length / PS, m = Math.max(1, n - 1) - from; if (m <= 0) return new Float32Array(0);
-    const out = new Float32Array(m * FL), u = new Uint8Array(out.buffer);
+    const out = new Float32Array(m * FL), u = new Uint8Array(out.buffer), sd = z > 0 ? Math.min(s.s, .995) + z : s.s;
     for (let i = 0; i < m; i++) {
       const a = (i + from) * PS, b = n > 1 ? a + PS : a, o = i * FL;
       out[o] = p[a]; out[o + 1] = p[a + 1]; out[o + 2] = p[a + 2]; out[o + 3] = p[b]; out[o + 4] = p[b + 1]; out[o + 5] = p[b + 2]; out[o + 6] = p[a + 3]; out[o + 7] = p[b + 3];
       const k = (o + 8) * 4; u[k] = s.c >> 16; u[k + 1] = s.c >> 8 & 255; u[k + 2] = s.c & 255; u[k + 3] = s.b;
-      out[o + 9] = s.s + Math.max(0, s.z || 0); out[o + 10] = s.born === undefined ? -1e4 : s.born + (p[a + 4] - p[p.length - 1]) / 1000;
+      out[o + 9] = sd; out[o + 10] = s.born === undefined ? -1e4 : s.born + (p[a + 4] - p[p.length - 1]) / 1000;
     }
     return out;
   }
@@ -298,19 +328,26 @@ class InkEngine {
     if (need > B.cap) { B.cap = Math.max(need * 2, 44000); gl.bufferData(gl.ARRAY_BUFFER, B.cap * 4, gl.DYNAMIC_DRAW); if (at) return false; }
     gl.bufferSubData(gl.ARRAY_BUFFER, at * FL * 4, data); B.n = need / FL; return true;
   }
+  /* เลเยอร์: lay = null เมื่อหน้ามีชั้นเดียว ทุกอย่างวาดแบบเดิม  ไม่อย่างนั้นเรียงบัฟเฟอร์เป็นกลุ่มตามเลเยอร์
+     ให้เลเยอร์ที่กำลังเขียนอยู่ท้ายสุด เส้นใหม่จึงต่อท้ายได้เลย  grp = [{r เลเยอร์, a ความทึบ, i n ช่วงของหมึก, h m ช่วงของไฮไลต์}] */
   setStrokes(list) {
+    const y = this.lay, G = y && y.L.map(() => []); let ls = null; this.src = list; this.grp = null; this.la = 1;
+    if (y) { for (const s of list) { const r = y.rank(s.z); if (!y.L[r].off) G[y.flat ? 0 : r].push(s); } if (y.flat) list = G[0]; else { ls = [...G.keys()].filter(r => r !== y.act); ls.push(y.act); list = ls.flatMap(r => G[r]); this.la = y.L[y.act].a; } }
     this.list = list; let a = 0, b = 0;
-    for (const s of list) { s._g = s._g || InkEngine.pack(s); if (s.b === B.HL) b += s._g.length; else a += s._g.length; }
+    for (const s of list) { const z = y ? y.gz(s.z) : s.z || 0; if (!s._g || s._q !== z) { s._g = InkEngine.pack(s, 0, z); s._q = z; } if (s.b === B.HL) b += s._g.length; else a += s._g.length; }
     const A = new Float32Array(a), H = new Float32Array(b); a = b = 0;
     for (const s of list) if (s.b === B.HL) { H.set(s._g, b); b += s._g.length; } else { A.set(s._g, a); a += s._g.length; }
     this.upload(this.ink, A); this.upload(this.hl, H); this.ink.n = a / FL; this.hl.n = b / FL; this.dirty = true;
+    if (ls) { let i = 0, h = 0; this.grp = ls.map(r => { let n = 0, m = 0; for (const s of G[r]) s.b === B.HL ? m += s._g.length / FL : n += s._g.length / FL; const g = { r, a: y.L[r].a, i, n, h, m }; i += n; h += m; return g; }); }
   }
   append(s) {
-    s._g = InkEngine.pack(s); const T = s.b === B.HL ? this.hl : this.ink, at = T.n;
-    if (!this.upload(T, s._g, at)) return this.setStrokes(this.list);
-    if (this.viewDirty) this.dirty = true; else if (!this.dirty) this.drawInto(T === this.hl ? this.Hl : this.F, T === this.hl ? this.pHl : this.pInk, T, at, T.n - at, false);
+    const y = this.lay, g = this.grp && this.grp[this.grp.length - 1], hl = s.b === B.HL; if (y && (!g || y.rank(s.z) !== g.r)) return this.setStrokes(this.src);
+    s._q = y ? y.gz(s.z) : s.z || 0; s._g = InkEngine.pack(s, 0, s._q); const T = hl ? this.hl : this.ink, at = T.n; if (g) this.list.push(s);
+    if (!this.upload(T, s._g, at)) return this.setStrokes(this.src); if (g) g[hl ? 'm' : 'n'] += T.n - at;
+    if (this.viewDirty || g && !hl && (g.a < 1 || this.faint(g.r))) this.dirty = true; else if (!this.dirty) this.drawInto(hl ? this.Hl : this.F, hl ? this.pHl : this.pInk, T, at, T.n - at, false, g ? g.a : 1, g ? this.ct(g.r) : 64);
   }
-  drawInto(F, P, B, first, n, clear) {
+  // op = ความทึบ (ไฮไลต์เท่านั้น หมึกจางทั้งเลเยอร์ใน fade) , ct ดูที่ uCt
+  drawInto(F, P, B, first, n, clear, op = 1, ct = 64) {
     const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, F.f); gl.viewport(0, 0, F.w, F.h);
     if (clear) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     if (n <= 0) return;
@@ -321,10 +358,24 @@ class InkEngine {
     gl.uniform3f(P.u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(P.u.uCss, this.w, this.h); gl.uniform1f(P.u.uDpr, this.dpr * F.w / this.rw);
     if (P.u.uNow) gl.uniform1f(P.u.uNow, performance.now() / 1000);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.paperTex); if (P.u.uPaper) gl.uniform1i(P.u.uPaper, 0);
-    const top = B === this.lv, cn = top ? 0 : this.cz.length; this.bindT(P, 'uCov', 1, this.covT || this.bg); this.bindT(P, 'uLft', 2, this.lift ? this.lift.t : this.bg); gl.uniform1i(P.u.uCn, cn); if (cn) gl.uniform1fv(P.u['uCz[0]'], this.cz); if (top) gl.uniform1f(P.u.uLz, -1); else this.liftUni(P.u);
+    const top = B === this.lv, cn = top ? 0 : this.cz.length; this.bindT(P, 'uCov', 1, this.covT || this.bg); this.bindT(P, 'uLft', 2, this.lift ? this.lift.t : this.bg); gl.uniform1i(P.u.uCn, cn); if (cn) gl.uniform1fv(P.u['uCz[0]'], this.cz); if (top) gl.uniform1f(P.u.uLz, -1); else this.liftUni(P.u); gl.uniform1f(P.u.uCt, ct); if (P.u.uOp) gl.uniform1f(P.u.uOp, op);
     gl.enable(gl.BLEND);
     if (P === this.pInk) { gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else { gl.blendEquation(gl.MAX); gl.blendFunc(gl.ONE, gl.ONE); }
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.disable(gl.BLEND);
+  }
+  fade(S, F, a, ct) {
+    const gl = this.gl, P = this.pFade = this.pFade || this.prog(VS_FULL, FS_FADE), u = P.u; gl.bindFramebuffer(gl.FRAMEBUFFER, F.f); gl.viewport(0, 0, F.w, F.h); gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
+    this.bindT(P, 'uA', 0, S.t[0]); this.bindT(P, 'uB', 1, S.t[1]); this.bindT(P, 'uCov', 2, this.covT || this.bg); gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr); gl.uniform1f(u.uOp, a); gl.uniform1f(u.uCt, ct); gl.uniform1i(u.uCn, this.cz.length);
+    gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+  }
+  // หน้าที่มีหลายเลเยอร์: F = ตั้งแต่ล่างสุดถึงเลเยอร์ที่กำลังเขียน , U = เลเยอร์ที่อยู่เหนือขึ้นไป เส้นที่กำลังลากจึงอยู่ใต้มันจริงๆ
+  drawLayers() {
+    const act = this.lay.act, G = [...this.grp].sort((a, b) => a.r - b.r); this.drawInto(this.F, this.pInk, this.ink, 0, 0, true); this.drawInto(this.Hl, this.pHl, this.hl, 0, 0, true); this.above = G.some(g => g.r > act && g.n);
+    if (this.above) { this.U = this.U || this.fbo(this.rw, this.rh, 2); this.drawInto(this.U, this.pInk, this.ink, 0, 0, true); }
+    for (const g of G) {
+      const ct = this.ct(g.r), T = g.r > act ? this.U : this.F; this.drawInto(this.Hl, this.pHl, this.hl, g.h, g.m, false, g.a, ct); if (!g.n) continue;
+      if (g.a === 1 && !this.faint(g.r)) this.drawInto(T, this.pInk, this.ink, g.i, g.n, false, 1, ct); else { this.drawInto(this.V, this.pInk, this.ink, g.i, g.n, true, 1, ct); this.fade(this.V, T, g.a, ct); this.liveOn = true; }
+    }
   }
   // คืนค่า true ถ้ายังมีหมึกเปียกอยู่ (ต้องวาดต่อ)
   frame(target = null) {
@@ -333,8 +384,9 @@ class InkEngine {
     if (this.viewDirty) { const o = this.drawn, v = this.view, k = v.s / o.s, far = k > 1.6 || k < .75 || Math.abs(v.x - o.x * k) > this.w * .3 + Math.abs(k - 1) * this.w * 2 || Math.abs(v.y - o.y) > this.h * .3 && k === 1;
       if (!this.gesture || this.ink.n + this.hl.n < 30000 || far) this.dirty = true; }
     if (this.dirty) { this.viewDirty = false; this.drawn = { ...this.view };
-      this.drawInto(this.F, this.pInk, this.ink, 0, lim ? Math.min(lim[0], this.ink.n) : this.ink.n, true);
-      this.drawInto(this.Hl, this.pHl, this.hl, 0, lim ? Math.min(lim[1], this.hl.n) : this.hl.n, true); this.dirty = false;
+      if (this.grp && !lim) this.drawLayers(); else { const ct = this.cf.length ? -1 : 64; this.above = false;
+        this.drawInto(this.F, this.pInk, this.ink, 0, lim ? Math.min(lim[0], this.ink.n) : this.ink.n, true, 1, ct);
+        this.drawInto(this.Hl, this.pHl, this.hl, 0, lim ? Math.min(lim[1], this.hl.n) : this.hl.n, true, 1, ct); } this.dirty = false;
     }
     let ln = 0; const L = this.live;
     if (L && L.b !== B.HL) { const g = InkEngine.pack(L); this.upload(this.lv, g); this.lv.n = ln = g.length / FL; }
@@ -350,10 +402,11 @@ class InkEngine {
   }
   bindT(P, name, i, t) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); if (P.u[name]) gl.uniform1i(P.u[name], i); }
   compose(target) {
-    const gl = this.gl, P = this.pComp, u = P.u, q = this.paper;
+    const gl = this.gl, over = this.lift && this.lift.o, y = over || this.grp && (this.above || this.la < 1), P = y ? this.pLay = this.pLay || this.prog(VS_FULL, FS_COMP.replace('\n', '\n#define LAY\n')) : this.pComp, u = P.u, q = this.paper;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target ? target.f : null); gl.viewport(0, 0, this.rw, this.rh);
     gl.useProgram(P.p); gl.bindVertexArray(this.vaoN);
     [['uPaper', this.paperTex], ['uInk', this.F.t[0]], ['uMat', this.F.t[1]], ['uLInk', this.V.t[0]], ['uLMat', this.V.t[1]], ['uHl', this.Hl.t[0]], ['uWet', this.W.t[0]], ['uBg', this.hasBg ? this.bgT : this.bg], ['uLft', this.lift ? this.lift.t : this.bg]].forEach(([n, t], i) => this.bindT(P, n, i, t));
+    if (y) { this.bindT(P, 'uAInk', 9, this.above ? this.U.t[0] : this.tex0); this.bindT(P, 'uAMat', 10, this.above ? this.U.t[1] : this.tex0); this.bindT(P, 'uOver', 11, over || this.tex0); gl.uniform1f(u.uLa, this.la); }
     gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr);
     gl.uniform3fv(u.uLamp, this.lamp); gl.uniform3fv(u.uTint, this.tint); gl.uniform1f(u.uBright, this.bright); gl.uniform3fv(u.uDesk, this.desk);
     gl.uniform3fv(u.uPaperCol, q.col); gl.uniform3fv(u.uRuleCol, q.rule); gl.uniform1f(u.uRough, q.rough); gl.uniform1f(u.uDark, q.dark ? 1 : 0); gl.uniform1i(u.uRule, q.kind);
