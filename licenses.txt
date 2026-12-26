@@ -3,6 +3,8 @@
 Anuphan, Mali, Itim (Cadson Demak และผู้ร่วมพัฒนา) — SIL Open Font License 1.1 — https://openfontlicense.org
 อิโมจิในหมวดของตกแต่ง Fluent Emoji (Microsoft Corporation) — MIT License ข้อความเต็มอยู่ท้ายไฟล์ — https://github.com/microsoft/fluentui-emoji
 pdf.js 3.11.174 (Mozilla และผู้ร่วมพัฒนา) — Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+ตัวลบพื้นหลังอัตโนมัติ U²-Net รุ่นเล็ก u2netp (Xuebin Qin และผู้ร่วมพัฒนา ไฟล์จาก rembg ไม่ได้ดัดแปลง) — Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+รูปประกอบการเรียนที่ค้นในแอพมาจาก Wikimedia Commons — สิทธิ์ตามที่ระบุในแต่ละรูป — https://commons.wikimedia.org
 
 ----------
 Fluent Emoji

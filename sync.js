@@ -42,7 +42,7 @@ const SyncCore = (() => {
 
   const live = c => ((c || 1) & 1) === 1;
   const tapeJ = t => J([t.x, t.y, t.a, t.len, t.h, t.pat, t.up ? 1 : 0, ...(t.z ? [t.z] : [])]), objJ = o => J([o.x, o.y, o.size, o.c, o.txt, ...(o.z || o.f !== undefined ? [o.z || 0] : []), ...(o.f !== undefined ? [o.f] : [])]);
-  const picJ = o => J([o.im, o.x, o.y, o.w, o.h, o.a, o.st, o.z || 0, o.u || null, ...(o.ov ? [1] : [])]);
+  const picJ = o => J([o.im, o.x, o.y, o.w, o.h, o.a, o.st, o.z || 0, o.u || null, ...(o.bk ? [o.ov ? 1 : 0, o.bk, o.bt ? 1 : 0] : o.ov ? [1] : [])]);
   const LIST = { t: 'tapes', o: 'objs', g: 'pics' }, virt = k => /^pl\d{4}[ms]\d[a-z0-9]+-/.test(k);   // virt = หน้าแพลนเนอร์ รู้หน้าตาจากรหัส ยังไม่เขียนก็ไม่ต้องส่ง
   function items(p) { const m = { '@p': J(p.tpl === undefined ? [p.paper, p.rule] : [p.paper, p.rule, p.tpl]) }; if (p.links && p.links.length) m['@l'] = J(p.links); if (p.layers) m['@y'] = J(p.layers); for (const o of p.pics || []) m['g' + o.id] = picJ(o); for (const t of p.tapes) m['t' + t.id] = tapeJ(t); for (const o of p.objs) m['o' + o.id] = objJ(o); return m; }
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -88,7 +88,7 @@ const SyncCore = (() => {
     for (const k of d.items) {
       const v = y.i[k][1] === null ? null : JSON.parse(y.i[k][1]), id = k.slice(1);
       if (k === '@p') { if (v) { [p.paper, p.rule] = v; if (v.length > 2) p.tpl = String(v[2]); d.props = true; } continue; } if (k === '@l') { if (Array.isArray(v)) p.links = v; continue; } if (k === '@y') { if (Array.isArray(v)) p.layers = Lay.clean(v); continue; }
-      const f = LIST[k[0]]; if (!f) continue; const l = p[f] || [], i = l.findIndex(x => x.id === id), o = v && (f === 'pics' ? { id, im: String(v[0]), x: v[1], y: v[2], w: v[3], h: v[4], a: v[5], st: v[6], z: v[7], ...(v[8] ? { u: String(v[8]) } : {}), ...(v[9] ? { ov: 1 } : {}) } : f === 'tapes' ? { id, x: v[0], y: v[1], a: v[2], len: v[3], h: v[4], pat: v[5], up: !!v[6], ...(v[7] ? { z: +v[7] || 0 } : {}) } : { id, x: v[0], y: v[1], size: v[2], c: v[3], txt: String(v[4]), ...(v[5] ? { z: +v[5] || 0 } : {}), ...(v.length > 6 ? { f: /^(g:[A-Za-z0-9 ]{2,40}|u:[0-9a-f]{20})$/.test(v[6]) ? v[6] : '' } : {}) });
+      const f = LIST[k[0]]; if (!f) continue; const l = p[f] || [], i = l.findIndex(x => x.id === id), o = v && (f === 'pics' ? { id, im: String(v[0]), x: v[1], y: v[2], w: v[3], h: v[4], a: v[5], st: v[6], z: v[7], ...(v[8] ? { u: String(v[8]) } : {}), ...(v[9] ? { ov: 1 } : {}), ...Back.read(v[10], v[11]) } : f === 'tapes' ? { id, x: v[0], y: v[1], a: v[2], len: v[3], h: v[4], pat: v[5], up: !!v[6], ...(v[7] ? { z: +v[7] || 0 } : {}) } : { id, x: v[0], y: v[1], size: v[2], c: v[3], txt: String(v[4]), ...(v[5] ? { z: +v[5] || 0 } : {}), ...(v.length > 6 ? { f: /^(g:[A-Za-z0-9 ]{2,40}|u:[0-9a-f]{20})$/.test(v[6]) ? v[6] : '' } : {}) });
       p[f] = !o ? l.filter(x => x.id !== id) : i < 0 ? [...l, o] : l.map((x, j) => j === i ? o : x);
     }
     return d;

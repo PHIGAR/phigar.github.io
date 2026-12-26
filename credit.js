@@ -17,7 +17,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     [$t('ฟอนต์ในแอพ'), 'Anuphan, Mali, Itim', 'Cadson Demak ' + more, 'SIL Open Font License 1.1', OFL, 'https://fonts.google.com/?query=Cadson+Demak'],
     [$t('ฟอนต์อื่นที่คุณเลือกเพิ่ม'), 'Google Fonts', $t('เจ้าของแต่ละฟอนต์ ผ่าน Google Fonts'), 'SIL Open Font License 1.1', OFL, 'https://fonts.google.com'],
     [$t('ตัวเปิดไฟล์ PDF'), 'pdf.js 3.11.174', 'Mozilla ' + more, 'Apache License 2.0', AP, 'https://github.com/mozilla/pdf.js']];
-    if (window.MUEK_READ) L.push([$t('ค้นหาลายมือ'), 'PP-OCRv5', 'PaddlePaddle ' + more, 'Apache License 2.0', AP, 'https://github.com/PaddlePaddle/PaddleOCR'], [$t('ค้นหาลายมือ'), 'ONNX Runtime Web 1.31.1', 'Microsoft Corporation', 'MIT License', '', 'https://github.com/microsoft/onnxruntime', MIT('Microsoft Corporation')]);
+    if (!window.claude) L.push([$t('รูปประกอบการเรียน'), 'Wikimedia Commons', $t('ผู้สร้างแต่ละรูป ดูชื่อได้ก่อนวางรูป'), $t('สาธารณสมบัติ CC0 CC BY หรือ CC BY-SA ตามที่ระบุในแต่ละรูป'), 'https://creativecommons.org/licenses/', 'https://commons.wikimedia.org']);
+    if (window.MUEK_CUT) L.push([$t('ลบพื้นหลังอัตโนมัติ'), 'U²-Net (u2netp)', 'Xuebin Qin ' + more, 'Apache License 2.0', AP, 'https://github.com/xuebinqin/U-2-Net']);
+    if (window.MUEK_READ) L.push([$t('ค้นหาลายมือ'), 'PP-OCRv5', 'PaddlePaddle ' + more, 'Apache License 2.0', AP, 'https://github.com/PaddlePaddle/PaddleOCR']);
+    if (window.MUEK_READ || window.MUEK_CUT) L.push([window.MUEK_CUT ? $t('ตัวคำนวณสำหรับลบพื้นหลัง') : $t('ค้นหาลายมือ'), 'ONNX Runtime Web 1.31.1', 'Microsoft Corporation', 'MIT License', '', 'https://github.com/microsoft/onnxruntime', MIT('Microsoft Corporation')]);
     return L; };
   let box = null, from = null; const key = e => { e.stopPropagation(); if (e.key === 'Escape') shut(); };
   function shut() { if (!box) return; removeEventListener('keydown', key, true); box.remove(); box = null; if (from && from.isConnected) from.focus({ preventScroll: true }); }

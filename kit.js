@@ -18,7 +18,7 @@ function makeKit(app) {
   /* ---------- แม่แบบ ---------- */
   const things = p => p.strokes.length + p.objs.length + p.tapes.length + p.pics.length, from = p => ((p.layers || []).find(l => l.t) || {}).t || '';
   // ของทุกชิ้นบนหน้ามาจากแม่แบบ ยังไม่ได้เขียนอะไรเพิ่ม
-  const blank = p => !p.bg && !p.bgId && !p.ghost && ['strokes', 'objs', 'tapes', 'pics'].every(k => p[k].every(o => Lay.has(p) && Lay.at(p, o.z).t));
+  const blank = p => !p.bg && !p.bgId && !p.ghost && ['strokes', 'objs', 'tapes', 'pics'].every(k => p[k].every(o => o.bk || Lay.has(p) && Lay.at(p, o.z).t));
   async function save(p, n) {
     const f = l => l.filter(o => Lay.seen(p, o.z)), L = Lay.has(p) ? Lay.clean(p.layers.filter(l => !l.off)).map(({ t, lock, ...l }) => l) : [];
     const v = { id: uid(), k: 'page', n: n.slice(0, 60), at: Date.now(), ink: C.encInk(f(p.strokes)), o: plain(f(p.objs)), t: plain(f(p.tapes)), g: plain(f(p.pics).map(noU)), paper: p.paper, rule: p.rule, bb: [0, 0, PW, PH], ...(L.length > 1 ? { layers: L } : {}), ...(Plan.gen(p.tpl) ? { tpl: p.tpl } : {}), ...(p.bg ? { bg: p.bg } : {}) };

@@ -15,8 +15,8 @@ function makePics(app) {
   async function save(v) { if (db) { await run('readwrite', s => s.put(v)); meta.delete(v.id); } else meta.set(v.id, v); }
 
   // ย่อรูปใหญ่ให้พอดีหน้ากระดาษ รูปพื้นใสเก็บเป็น PNG นอกนั้นเป็น JPEG
-  async function add(file) {
-    const b = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); b.close();
+  async function add(file, max = 1600) {
+    const b = await createImageBitmap(file), k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); b.close();
     let holes = false; if (!/jpe?g/.test(file.type)) { const d = x.getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 28) if (d[i] < 250) { holes = true; break; } }
     const blob = await new Promise(r => c.toBlob(r, holes ? 'image/png' : 'image/jpeg', .87)), id = app.uid(); if (holes) clear.add(id); await save({ id, b: blob }); bits.set(id, await createImageBitmap(blob)); return { im: id, w: c.width, h: c.height };
   }
@@ -57,22 +57,28 @@ function makePics(app) {
     else if (o.st === 4) { sh(8, 3, .32); g.fillStyle = '#fff'; g.fill(rough(o.id + 'b', w, h, 5)); flat(); g.save(); g.clip(rough(o.id, w, h, 0)); img(); g.restore(); }
     else img(); g.restore();
   }
-  const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = (l, p = app.page()) => [...l].sort((a, b) => Lay.eff(p, a.z) - Lay.eff(p, b.z) || (a.id < b.id ? -1 : 1));
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v)), order = (l, p = app.page()) => l.filter(o => !o.bk).sort((a, b) => Lay.eff(p, a.z) - Lay.eff(p, b.z) || (a.id < b.id ? -1 : 1));
   // tx = ข้อความพิมพ์ที่มีหมึกจากเลเยอร์บนทับอยู่ วาดลงพื้นหลังแทนการลอยอยู่บนสุด หมึกจึงทับมันได้จริง
   function all(g, p, K, skip, tx) {
     const l = order(p.pics || [], p).filter(o => !skip || !skip.has(o)); if (!Lay.has(p)) { for (const o of l) draw(g, o, K); return; }
     p.layers.forEach((y, r) => { const at = o => Lay.rank(p, o.z) === r, a = l.filter(at), t = [...tx || []].filter(at); if (y.off || !a.length && !t.length) return; Lay.fade(g, Lay.alpha(y), q => { for (const o of a) draw(q, o, K); for (const o of t) app.text(q, o, p); }); });
   }
-  // พื้นหลังของหน้า: PDF ถ้ามี แล้ววางรูปทับ
+  // รูปพื้นหลังที่ผู้ใช้ใส่เอง (back.js) อยู่ล่างสุดเสมอ
+  function back(g, p) {
+    const l = Back.of(p); if (!l.length) return false; for (const o of l) { const b = bits.get(o.im); g.save(); if (!b) { g.fillStyle = 'rgba(130,130,145,.1)'; g.fillRect(0, 0, PW, PH); g.restore(); continue; } g.imageSmoothingQuality = 'high'; g.globalAlpha = o.bk / 100;
+      if (o.bt) { const w = Math.max(20, o.w), h = Math.max(20, o.h), c = document.createElement('canvas'), k = Math.min(1, 2 * w / b.width); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k)); const q = c.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(b, 0, 0, c.width, c.height); const t = g.createPattern(c, 'repeat'); t.setTransform(new DOMMatrix([w / c.width, 0, 0, h / c.height, 0, 0])); g.fillStyle = t; g.fillRect(0, 0, PW, PH); }
+      else { g.translate(o.x, o.y); g.rotate(o.a || 0); g.drawImage(b, -o.w / 2, -o.h / 2, o.w, o.h); } g.restore(); } return true;
+  }
+  // พื้นหลังของหน้า: รูปพื้นหลัง แล้ว PDF ถ้ามี แล้วเส้นบรรทัดหรือแม่แบบ แล้ววางรูปทับ
   function compose(p, skip, bare, tx) {   // bare = ไม่เอาลายของแม่แบบ
-    const l = (p.pics || []).filter(o => !skip || !skip.has(o)), t = !bare && !p.bmp && app.tpl && app.tpl(p); if (!l.length && !t && !(tx && tx.size)) return p.bmp || null;
-    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); if (p.bmp) g.drawImage(p.bmp, 0, 0, c.width, c.height); g.scale(K, K); if (t) t(g); all(g, p, K, skip, tx); return c;
+    const bk = !bare && Back.of(p).length, l = Back.rest(p).filter(o => !skip || !skip.has(o)), t = !bare && !p.bmp && app.tpl && app.tpl(p); if (!bk && !l.length && !t && !(tx && tx.size)) return p.bmp || null;
+    const c = document.createElement('canvas'), K = 2; c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); g.scale(K, K); if (bk) back(g, p); if (p.bmp) { if (bk) g.globalCompositeOperation = 'multiply'; g.drawImage(p.bmp, 0, 0, PW, PH); g.globalCompositeOperation = 'source-over'; } if (bk && !p.bmp) app.rule(g, p); if (t) t(g); all(g, p, K, skip, tx); return c;
   }
   /* ---------- ชั้น ---------- */
   const solid = o => Deco.is(o.im) ? !!Deco.hole(o.im, o.w, o.h) : isNote(o) || o.st === 1 || o.st === 2 || o.st !== 3 && !clear.has(o.im);
   // รูปในเลเยอร์บนปิดเลเยอร์ล่างเสมอ แม้เป็นรูปรุ่นเก่าที่ไม่มี ov (แต่หมึกในเลเยอร์เดียวกันยังอยู่บนมันเหมือนเดิม)
   const cz = (p, o) => o.ov || !Lay.has(p) ? o.z || 0 : Math.min(o.z || 0, Lay.z(Lay.slot(o.z), 0));
-  const covers = (p, skip) => { const l = (p.pics || []).filter(o => !Deco.soft(o.im) && (o.ov || Lay.rank(p, o.z)) && Lay.seen(p, o.z) && !(skip && skip.has(o))); return Lay.has(p) ? l.sort((a, b) => Lay.eff(p, cz(p, a)) - Lay.eff(p, cz(p, b)) || (a.id < b.id ? -1 : 1)) : order(l, p); };
+  const covers = (p, skip) => { const l = (p.pics || []).filter(o => !o.bk && !Deco.soft(o.im) && (o.ov || Lay.rank(p, o.z)) && Lay.seen(p, o.z) && !(skip && skip.has(o))); return Lay.has(p) ? l.sort((a, b) => Lay.eff(p, cz(p, a)) - Lay.eff(p, cz(p, b)) || (a.id < b.id ? -1 : 1)) : order(l, p); };
   // แผนที่ปิดหมึกสำหรับ GPU: ชิ้นที่ n จากล่างวาดด้วยความสว่าง n
   function coverMap(p, skip) {
     const l = covers(p, skip); if (!l.length) return null; const K = 1.5, c = document.createElement('canvas'); c.width = PW * K; c.height = PH * K; const g = c.getContext('2d', { alpha: false }); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.scale(K, K);
@@ -89,7 +95,7 @@ function makePics(app) {
   }
   // รูปและข้อความในเลเยอร์ที่สูงกว่าเลเยอร์ r ต้องอยู่บนสิ่งที่กำลังลากในเลเยอร์นั้น
   function above(p, r, skip, tx) {
-    if (!Lay.has(p)) return null; const up = o => Lay.rank(p, o.z) > r && Lay.seen(p, o.z); if (!(p.pics || []).some(o => up(o) && !skip.has(o)) && ![...tx || []].some(up)) return null;
+    if (!Lay.has(p)) return null; const up = o => Lay.rank(p, o.z) > r && Lay.seen(p, o.z); if (!Back.rest(p).some(o => up(o) && !skip.has(o)) && ![...tx || []].some(up)) return null;
     const K = 1.5, c = document.createElement('canvas'); c.width = PW * K; c.height = PH * K; const g = c.getContext('2d'); g.scale(K, K); all(g, { ...p, layers: p.layers.map((y, i) => i > r ? y : { ...y, off: 1 }) }, K, skip, tx); return c;
   }
   // ชั้นบนสุดที่ปิดจุดนี้ และจุดนี้ของสิ่งที่อยู่ชั้น z ถูกปิดหรือไม่
@@ -103,7 +109,7 @@ function makePics(app) {
   return {
     // เก็บรูปที่แต่งแล้วเป็นรูปใหม่ more = รูปก่อนแต่ง ค่าที่ตั้ง และหน้ากาก เก็บเฉพาะในเครื่องนี้
     rec, async keep(b, more) { const id = app.uid(), m = await createImageBitmap(b); if (/png|webp/.test(b.type)) clear.add(id); await save({ id, b, ...more }); bits.set(id, m); return id; },
-    boot, add, load, compose, all, corners, edge, hit, order, solid, covers, coverMap, liftMap, above, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
+    boot, add, load, back, size: im => bits.get(im), compose, all, corners, edge, hit, order, solid, covers, coverMap, liftMap, above, coverAt, hidden, holes, layers, missing: p => want(p).length, has: im => bits.has(im),
     // ซิงก์: หาที่อยู่ของรูปที่ส่งขึ้นไปแล้ว หรือส่งขึ้นไปตอนนี้
     own: async im => !!((await rec(im)) || {}).b,
     async upload(o, up, gone) { const v = await rec(o.im); if (!v) return null; if (!v.u || (gone && gone(v.u))) { v.u = await up(v.b); await save(v); } return v.u; },

@@ -146,7 +146,8 @@ function makePhoto(app) {
         if (P.f) { const d = el('div', 'pr'); d.append(bar('a', $t('ความแรงของฟิลเตอร์'), P.a * 100, v => { P = { ...P, a: v / 100 }; draw(); })); body.append(d); }
         if (P.f.startsWith('doc')) body.append(el('p', 'pzn', $t('หักเงาและทำพื้นกระดาษให้ขาว เหมาะกับรูปถ่ายชีตหรือกระดาน')));
       } else if (tab === 'cut') {
-        chips($t('ลบให้เลย'), [['edge', $t('ลบพื้นรอบนอก'), 'pzEdge'], ['line', $t('เหลือแต่ลายเส้น'), 'pzLine']], k => last && last.how === k, k => wipe(k));
+        if (Cut.can) { const b = el('button', 'tb go pza', $t('ลบพื้นหลังให้อัตโนมัติ')); b.type = 'button'; b.id = 'pzAuto'; b.onclick = magic; body.append(b); }
+        chips(Cut.can ? $t('ลบตามสี') : $t('ลบให้เลย'), [['edge', $t('ลบพื้นรอบนอก'), 'pzEdge'], ['line', $t('เหลือแต่ลายเส้น'), 'pzLine']], k => last && last.how === k, k => wipe(k));
         chips($t('ลบเอง'), [['tap', $t('แตะสีเพื่อลบ')], ['rub', $t('แปรงลบ')], ['back', $t('แปรงคืน')]], k => k === tool, k => { tool = k; form(); });
         const d = el('div', 'pr'); if (tool === 'tap' || last) d.append(bar('tol', $t('ความไวในการลบ'), tol * 100, v => { tol = v / 100; if (last) again(); }, null, 0, 100, () => { if (last) { again(true); } })); if (tool !== 'tap') d.append(bar('br', $t('ขนาดแปรง'), brush * 100, v => { brush = v / 100; }, () => Math.round(rad() * 2), 0, 100, () => {})); body.append(d);
         if (tool === 'tap') { const l = el('label', 'sr'), i = el('input'); i.type = 'checkbox'; i.id = 'pzAll'; i.checked = whole; i.onchange = () => { whole = i.checked; }; l.append(i, el('span', '', $t('ลบสีนี้ทั้งรูป ไม่ใช่เฉพาะที่ติดกัน'))); body.append(l); }
@@ -162,6 +163,8 @@ function makePhoto(app) {
 
     /* ---------- ลบพื้นหลัง ---------- */
     function wipe(how, x = 0, y = 0) { const m = Photo.cut(src, pixels(), msk, how, x, y, tol); if (!m) return say($t('ตรงนี้ใสอยู่แล้ว')); last = { how, x, y, old: msk }; setMask(m); commit(); form(); draw(); }
+    // ให้ตัวช่วยหาสิ่งที่เด่นในรูป แล้วเก็บขอบต่อด้วยแปรงได้
+    async function magic() { if (busy || drag) return; busy = true; go.disabled = true; const b = body.querySelector('#pzAuto'); if (b) b.disabled = true; say($t('กำลังหาวัตถุในรูป'), true); let m = null, bad = false; try { m = await Cut.run(src, n => say($t`เตรียมตัวช่วยครั้งแรก ${n}%`, true)); } catch (e) { console.warn('cut', e); bad = true; } busy = false; if (!ed || ed.w !== wr) return; go.disabled = false; if (b) b.disabled = false; if (m) { last = null; setMask(m); commit(); form(); draw(); } say(m ? $t('ลบแล้ว ใช้แปรงเก็บขอบต่อได้') : bad ? $t('ต้องต่อเน็ตครั้งแรกเพื่อโหลดตัวช่วย ลองใหม่ หรือลบตามสีไปก่อน') : $t('หาวัตถุที่เด่นไม่เจอ ลองแตะสีหรือใช้แปรงแทน')); }
     let aT = 0; function again(now) { cancelAnimationFrame(aT); const f = () => { if (!ed || !last) return; const m = Photo.cut(src, pixels(), last.old, last.how, last.x, last.y, tol); if (!m) return; const l = last; setMask(m); if (now) { if (hist[hi].m !== l.old) { hist[hi] = { p: JSON.stringify(P), m }; hb(); } else commit(); } draw(); }; if (now) f(); else aT = requestAnimationFrame(f); }
     const rad = () => 4 + brush * brush * 90;   // รัศมีแปรงบนจอ
     const spot = e => { const r = vw.getBoundingClientRect(), [W, H] = Photo.dims(P, w, h), c = P.c, u = c[0] + (e.clientX - r.left) / r.width * (c[2] - c[0]), q = c[1] + (e.clientY - r.top) / r.height * (c[3] - c[1]), p = matrixInv().transformPoint(new DOMPoint(u * W, q * H)); return [p.x, p.y]; }, matrixInv = () => Photo.matrix(P, w, h).inverse();
@@ -210,5 +213,16 @@ function makePhoto(app) {
     }
     const ro = new ResizeObserver(() => { if (tick) return; lay(); }); ro.observe(st); addEventListener('keydown', key, true); ed = { shut, w: wr, get P() { return P; }, get mask() { return msk; }, get view() { return view; }, src, render }; setMask(msk); hb(); form(); draw(); box.focus({ preventScroll: true });
   }
-  return { open, get ed() { return ed; }, shut: () => ed && ed.shut && ed.shut() };
+  // ลบพื้นหลังจากบนหน้าเลย ไม่ต้องเปิดหน้าต่าง ค่าที่แต่งไว้เดิมยังอยู่ และเปิดแต่งต่อได้
+  let autoing = false;
+  async function auto(o) {
+    if (ed || autoing) return; autoing = true; const page = app.page().id; app.toast($t('กำลังลบพื้นหลัง'), 60000);
+    try {
+      const v = await pics.rec(o.im); if (!v || !v.b) { app.toast($t('ยังเปิดรูปนี้ไม่ได้ รอให้รูปโหลดเสร็จก่อน')); return; } const raw = v.raw || v.b, b = await createImageBitmap(raw), k = Math.min(1, 1600 / Math.max(b.width, b.height)), w = Math.max(1, Math.round(b.width * k)), h = Math.max(1, Math.round(b.height * k)), src = canvas(w, h), P = Photo.clean(v.raw && v.ed), g = src.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0, w, h); b.close();
+      const m = await Cut.run(src, n => app.toast($t`เตรียมตัวช่วยครั้งแรก ${n}%`, 60000)); if (!m) { app.toast($t('หาวัตถุที่เด่นในรูปไม่เจอ กด แต่งรูป แล้วลบเองได้')); return; }
+      const mc = canvas(w, h), q = mc.getContext('2d'), d = q.createImageData(w, h); for (let i = 0; i < m.length; i++) d.data[i * 4 + 3] = m[i]; q.putImageData(d, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(mc, 0, 0);
+      const c = Photo.place(src, w, h, P, Photo.SIZE[P.z]), holes = Photo.paint(c, P), out = await Photo.encode(c, holes, P.z); if (!out) throw Error('encode'); const im = await pics.keep(out, P.z ? {} : { raw, ed: P, cut: await new Promise(r => mc.toBlob(r, 'image/png')) }); app.put(page, o.id, { im, w: o.w, h: o.h }); app.toast($t('ลบพื้นหลังแล้ว เก็บขอบต่อได้ที่ แต่งรูป'));
+    } catch (e) { console.warn('cut', e); app.toast(Cut.ready ? $t('ลบพื้นหลังไม่สำเร็จ ลองใหม่อีกครั้ง') : $t('ต้องต่อเน็ตครั้งแรกเพื่อโหลดตัวช่วยลบพื้นหลัง')); } finally { autoing = false; }
+  }
+  return { open, auto, get ed() { return ed; }, shut: () => ed && ed.shut && ed.shut() };
 }

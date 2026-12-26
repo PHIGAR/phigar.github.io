@@ -3,6 +3,8 @@
 'use strict';
 const PW = 1000, PH = 1414;            // ขนาดหน้ากระดาษในหน่วยของแอพ (สัดส่วน A4)
 const B = { FOUNTAIN: 1, BALL: 0, PENCIL: 2, HL: 3, BRUSH: 4, METAL: 5, SMEAR: 6, HOLO: 7 };
+// หมึกเปียกที่ตาเห็น: ปกติแค่ปากกาหมึกซึมกับพู่กันที่เข้มกว่าเดิมนิดหนึ่งแล้วแห้งเร็ว ปากกาเจลกับดินสอไม่มี  โหมดหมึกวาว (gloss) ใช้เวลาตาม DRY
+const SOAK = { 1: 1.2, 4: 1.6 };
 const DRY = { 0: 2.5, 1: 8, 2: 0, 3: 0, 4: 10, 5: 4, 6: 0, 7: 4 };   // วินาทีจนหมึกแห้ง
 const PS = 5;                          // จุดหนึ่งจุด = x, y, รัศมี, ความเข้ม, เวลา(ms)
 const FL = 11;                         // float ต่อหนึ่งท่อนเส้นบน GPU
@@ -69,9 +71,9 @@ void main(){ if(under()) discard; float D=sdf(); float al=clamp(.5-D*uView.z*uDp
   o=vec4((1.-c)*al*.86,al)*uOp; }`;
 
 const FS_WET = FS_HEAD + `
-out vec4 o;
+out vec4 o; uniform float uGl;
 void main(){ if(under()) discard; float D=sdf(); if(D>0.) discard;
-  float dry = ty==1?8.:ty==4?10.:ty==0?2.5:(ty==5||ty==7)?4.:.001;
+  float dry = uGl>.5?(ty==1?8.:ty==4?10.:ty==0?2.5:(ty==5||ty==7)?4.:.001):(ty==1?1.2:ty==4?1.6:.001);
   float w=clamp(1.-(uNow-e.y)/dry,0.,1.); w*=w; float q=1.+D/max(R,.01);
   o=vec4(sqrt(max(0.,1.-q*q))*w,w,0.,1.); }`;
 
@@ -96,7 +98,7 @@ precision highp float; precision highp int;
 out vec4 o;
 uniform vec3 uView; uniform vec2 uRes; uniform float uDpr;
 uniform sampler2D uPaper,uInk,uMat,uLInk,uLMat,uHl,uWet,uBg; uniform sampler2D uLft; uniform vec4 uLm,uLb; uniform float uLz;
-uniform vec3 uLamp,uTint,uPaperCol,uRuleCol,uDesk; uniform float uRough,uDark,uBright,uMore,uHasBg,uFlat; uniform vec3 uOld; uniform int uRule;
+uniform vec3 uLamp,uTint,uPaperCol,uRuleCol,uDesk; uniform float uRough,uDark,uBright,uMore,uHasBg,uFlat,uGl; uniform vec3 uOld; uniform int uRule;
 const vec2 P=vec2(${PW}.,${PH}.);
 float box(vec2 q,vec2 h,float r){ q=abs(q)-h+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
 float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
@@ -184,7 +186,7 @@ void main(){
       }
       c=mix(c,ic,a);
     }
-    if(W.g>.004){
+    if(W.g>.004&&uGl<.5) c*=1.-.14*W.g; else if(W.g>.004){
       vec2 u=1.5/uRes;
       vec2 g=vec2(texture(uWet,uv+vec2(u.x,0)).r-texture(uWet,uv-vec2(u.x,0)).r,texture(uWet,uv-vec2(0,u.y)).r-texture(uWet,uv+vec2(0,u.y)).r);
       vec3 n=normalize(vec3(-g*1.7,1.)); vec3 hv=normalize(l*vec3(1,1,.7)+vec3(0,0,1));
@@ -366,7 +368,7 @@ class InkEngine {
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, st, o); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, st, o + 12); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, st, o + 24);
     gl.vertexAttribPointer(3, 4, gl.UNSIGNED_BYTE, true, st, o + 32); gl.vertexAttribPointer(4, 2, gl.FLOAT, false, st, o + 36);
     gl.uniform3f(P.u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(P.u.uCss, this.w, this.h); gl.uniform1f(P.u.uDpr, this.dpr * F.w / this.rw);
-    if (P.u.uNow) gl.uniform1f(P.u.uNow, performance.now() / 1000);
+    if (P.u.uNow) gl.uniform1f(P.u.uNow, performance.now() / 1000); if (P.u.uGl) gl.uniform1f(P.u.uGl, this.gloss ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.paperTex); if (P.u.uPaper) gl.uniform1i(P.u.uPaper, 0);
     const top = B === this.lv, cn = top ? 0 : this.cz.length; this.bindT(P, 'uCov', 1, this.covT || this.bg); this.bindT(P, 'uLft', 2, this.lift ? this.lift.t : this.bg); gl.uniform1i(P.u.uCn, cn); if (cn) gl.uniform1fv(P.u['uCz[0]'], this.cz); if (top) gl.uniform1f(P.u.uLz, -1); else this.liftUni(P.u); gl.uniform1f(P.u.uCt, ct); if (P.u.uOp) gl.uniform1f(P.u.uOp, op);
     gl.enable(gl.BLEND);
@@ -402,9 +404,9 @@ class InkEngine {
     let ln = 0; const L = this.live;
     if (L && L.b !== B.HL) { const g = InkEngine.pack(L); this.upload(this.lv, g); this.lv.n = ln = g.length / FL; }
     if (ln || this.liveOn) { this.drawInto(this.V, this.pInk, this.lv, 0, ln, true); this.liveOn = !!ln; }
-    const now = performance.now() / 1000; let wet = 0;
-    if (!lim && this.list) for (let i = this.list.length - 1, k = 0; i >= 0 && k < 400; i--, k++) { const s = this.list[i]; if (s.born === undefined || now - s.born > 11) break; if (s.b !== B.HL) wet += s._g.length / FL; }
-    const wetLive = ln && DRY[L.b] > 0;
+    const now = performance.now() / 1000, soak = this.gloss ? DRY : SOAK, most = this.gloss ? 11 : 2; let wet = 0;
+    if (!lim && this.list) for (let i = this.list.length - 1, k = 0; i >= 0 && k < 400; i--, k++) { const s = this.list[i]; if (s.born === undefined || now - s.born > most) break; if (s.b !== B.HL) wet += s._g.length / FL; }
+    const wetLive = ln && soak[L.b] > 0;
     if (wet || wetLive || this.wetOn) {
       this.drawInto(this.W, this.pWet, this.ink, this.ink.n - wet, wet, true); if (wetLive) this.drawInto(this.W, this.pWet, this.lv, 0, ln, false);
       this.wetOn = !!(wet || wetLive);
@@ -421,7 +423,7 @@ class InkEngine {
     gl.uniform3f(u.uView, this.view.x, this.view.y, this.view.s); gl.uniform2f(u.uRes, this.rw, this.rh); gl.uniform1f(u.uDpr, this.dpr);
     gl.uniform3fv(u.uLamp, this.lamp); gl.uniform3fv(u.uTint, this.tint); gl.uniform1f(u.uBright, this.bright); gl.uniform3fv(u.uDesk, this.desk);
     gl.uniform3fv(u.uPaperCol, q.col); gl.uniform3fv(u.uRuleCol, q.rule); gl.uniform1f(u.uRough, q.rough); gl.uniform1f(u.uDark, q.dark ? 1 : 0); gl.uniform1i(u.uRule, q.kind);
-    gl.uniform1f(u.uFlat, this.flat); gl.uniform3f(u.uOld, this.drawn.x, this.drawn.y, this.drawn.s); gl.uniform1f(u.uMore, this.more); gl.uniform1f(u.uHasBg, this.hasBg); this.liftUni(u);
+    gl.uniform1f(u.uFlat, this.flat); gl.uniform1f(u.uGl, this.gloss ? 1 : 0); gl.uniform3f(u.uOld, this.drawn.x, this.drawn.y, this.drawn.s); gl.uniform1f(u.uMore, this.more); gl.uniform1f(u.uHasBg, this.hasBg); this.liftUni(u);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   snap() { this.gesture = false; const f = this.fbo(this.rw, this.rh, 1); this.frame(f); return f; }
@@ -511,10 +513,10 @@ class StrokeBuilder {
   dims(p, v, dx, dy, tilt) {
     const h = this.w / 2, q = Math.min(1, Math.max(0, p)); if (this.pen) return PenKit.dims(this.pen, this.w, q, v, dx, dy, tilt);
     switch (this.b) {
-      case B.FOUNTAIN: { const a = Math.atan2(dy, dx), nib = .68 + .55 * Math.abs(Math.sin(a + .75)); return [h * (.35 + 1.05 * q) * nib, Math.min(1, .66 + .42 * q / (1 + v * .5))]; }
+      case B.FOUNTAIN: { const a = Math.atan2(dy, dx), nib = .68 + .55 * Math.abs(Math.sin(a + .75)); return [h * (.35 + 1.05 * q) * nib, Math.min(1, .74 + .34 * q / (1 + v * .5))]; }
       case B.PENCIL: return [h * (.75 + .5 * q) * (1 + tilt * 6), Math.max(.24, Math.min(.98, .44 + .54 * q - tilt * .24))];
       case B.HL: return [h, 1];
-      case B.BRUSH: return [h * (.10 + 1.7 * Math.pow(q, 1.4)), Math.max(.15, 1 - v * .2)];
+      case B.BRUSH: return [h * (.10 + 1.7 * Math.pow(q, 1.4)), Math.max(.2, 1 - v * .28)];
       case B.SMEAR: return [h, q];
       default: return [h * (.86 + .26 * q), 1];
     }
@@ -531,6 +533,8 @@ class StrokeBuilder {
   push(x, y, t, dx, dy, tilt) {
     const [r, a] = this.dims(this.pr, this.v, dx, dy, tilt), R = this.raw; let rr = r;
     if (R.length > 1) rr = R[R.length - 1][2] * .6 + r * .4;
+    // ขนพู่กันแตะกระดาษด้วยปลายก่อน แล้วค่อยบานออก
+    if (this.b === B.BRUSH && !this.pen) { this.run = (this.run || 0) + Math.hypot(dx, dy); rr = Math.min(rr, r * (.45 + .55 * Math.min(1, this.run / (this.w * 1.6 + 2)))); }
     R.push([x, y, rr, a, t]); const n = R.length;
     if (n === 1) { this.out.push(x, y, rr, a, t); return; }
     const c = R[n - 2], e = R[n - 1], s = n > 2 ? R[n - 3] : c;

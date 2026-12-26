@@ -18,7 +18,7 @@ const Lay = (() => {
   // ข้อมูลให้เอนจินหมึก  flat = เล่นย้อนหลังหรือเล่นตามเสียง วาดรวมเป็นชั้นเดียวตามเวลา
   const view = (p, id, flat) => has(p) ? { L: p.layers.map(l => ({ off: !!l.off, a: alpha(l) })), act: Math.max(0, p.layers.findIndex(l => l.id === id)), rank: v => rank(p, v), gz: v => gz(p, v), flat: !!flat } : null;
   // ของในเลเยอร์เดียว ทำเป็นหน้าธรรมดาไว้วาดภาพย่อ
-  const only = (p, r) => { const f = l => (l || []).filter(o => rank(p, o.z) === r); return { ...p, layers: undefined, strokes: f(p.strokes), objs: f(p.objs), tapes: f(p.tapes), pics: f(p.pics) }; };
+  const only = (p, r) => { const f = l => (l || []).filter(o => rank(p, o.z) === r); return { ...p, layers: undefined, strokes: f(p.strokes), objs: f(p.objs), tapes: f(p.tapes), pics: f(p.pics).filter(o => !o.bk) }; };
   // รับจากอีกเครื่องหรือไฟล์สำรอง เก็บเฉพาะค่าที่รู้จัก
   function clean(v) {
     const ids = new Set(), out = []; for (const l of Array.isArray(v) ? v : []) { if (!l || typeof l !== 'object' || !Number.isInteger(l.id) || l.id < 0 || l.id > 1e6 || ids.has(l.id) || out.length > 11) continue; ids.add(l.id); const a = lim(+l.a || 1, .1, 1); out.push({ id: l.id, ...(l.n ? { n: String(l.n).slice(0, 40) } : {}), ...(l.off ? { off: 1 } : {}), ...(l.lock ? { lock: 1 } : {}), ...(typeof l.t === 'string' && /^[\w-]{4,60}$/.test(l.t) ? { t: l.t } : {}), ...(a < 1 ? { a } : {}) }); } return out;
@@ -37,7 +37,7 @@ function makeLayers(app) {
   const { el, svgI, toast, pop } = app; let btn = null, on = false, edit = false, shots = 0;
   const L = () => Lay.all(app.page()), cur = () => app.cur(), row = id => pop.querySelector(`.ly[data-id="${id}"]`);
   const top = (p, id) => { let m = -1; const r = Lay.has(p) ? p.layers.findIndex(l => l.id === id) : 0; for (const k of ['strokes', 'objs', 'tapes', 'pics']) for (const o of p[k]) if (Lay.rank(p, o.z) === r) m = Math.max(m, Lay.zi(o.z)); return m; };
-  const count = (p, r) => ['strokes', 'objs', 'tapes', 'pics'].reduce((n, k) => n + p[k].filter(o => Lay.rank(p, o.z) === r).length, 0);
+  const count = (p, r) => ['strokes', 'objs', 'tapes', 'pics'].reduce((n, k) => n + p[k].filter(o => !o.bk && Lay.rank(p, o.z) === r).length, 0);
 
   /* ---------- สิ่งที่ทำกับเลเยอร์ ---------- */
   // เลขใหม่ไม่ซ้ำกับที่เคยมีของค้างอยู่ จะได้ไม่มีของเก่าโผล่มาในเลเยอร์ใหม่
@@ -54,12 +54,12 @@ function makeLayers(app) {
   }
   function move(id, to) { const l = [...L()], i = l.findIndex(x => x.id === id); to = Math.max(0, Math.min(l.length - 1, to)); if (i < 0 || i === to) return false; app.mark(); l.splice(to, 0, l.splice(i, 1)[0]); app.page().layers = l; app.done(); return true; }
   function drop(id) {
-    const p = app.page(), l = L(), r = l.findIndex(x => x.id === id); if (r < 0 || l.length < 2) return; const n = count(p, r); app.mark(); for (const k of ['strokes', 'objs', 'tapes', 'pics']) p[k] = p[k].filter(o => Lay.rank(p, o.z) !== r);
+    const p = app.page(), l = L(), r = l.findIndex(x => x.id === id); if (r < 0 || l.length < 2) return; const n = count(p, r); app.mark(); for (const k of ['strokes', 'objs', 'tapes', 'pics']) p[k] = p[k].filter(o => o.bk || Lay.rank(p, o.z) !== r);
     p.layers = l.filter(x => x.id !== id); app.use(p.layers[Math.max(0, r - 1)].id); app.done(); toast(n ? $t('ลบเลเยอร์แล้ว กดเลิกทำเพื่อเอาคืนได้') : $t('ลบเลเยอร์แล้ว'));
   }
   // รวมลงเลเยอร์ล่าง: ของที่อยู่บนยังอยู่บน และลำดับภายในไม่เปลี่ยน
   function merge(id) {
-    const p = app.page(), l = L(), r = l.findIndex(x => x.id === id); if (r < 1) return; const a = l[r], b = l[r - 1], mine = o => Lay.rank(p, o.z) === r, m = Math.max(0, top(p, b.id)), pz = p.pics.filter(o => Lay.rank(p, o.z) === r - 1).reduce((n, o) => Math.max(n, Lay.zi(o.z)), 0); app.mark();
+    const p = app.page(), l = L(), r = l.findIndex(x => x.id === id); if (r < 1) return; const a = l[r], b = l[r - 1], mine = o => !o.bk && Lay.rank(p, o.z) === r, m = Math.max(0, top(p, b.id)), pz = p.pics.filter(o => Lay.rank(p, o.z) === r - 1).reduce((n, o) => Math.max(n, Lay.zi(o.z)), 0); app.mark();
     const has = p.pics.some(mine), lo = has ? Math.min(...['strokes', 'objs', 'tapes', 'pics'].flatMap(k => p[k].filter(mine).map(o => Lay.zi(o.z)))) : 0, f = o => Lay.z(b.id, has ? m + 1 + Lay.zi(o.z) - lo : pz), g = o => mine(o) ? { ...o, z: f(o), ...('im' in o ? { ov: 1 } : {}), _g: null } : o;
     p.strokes = p.strokes.map(g); for (const k of ['objs', 'tapes', 'pics']) p[k] = p[k].map(o => { const q = g(o); if (q !== o) delete q._g; return q; }); p.layers = l.filter(x => x !== a); app.use(b.id); app.done(); toast(Lay.alpha(a) !== Lay.alpha(b) ? $t('รวมแล้ว ใช้ความทึบของเลเยอร์ล่าง') : $t('รวมเลเยอร์แล้ว'));
   }
